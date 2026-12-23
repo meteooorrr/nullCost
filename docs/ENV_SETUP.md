@@ -138,7 +138,9 @@ android sdk install platforms/android-35 build-tools/35.0.0 platform-tools
 
 ---
 
-### 步骤 5：安卓手机真机调试准备
+### 步骤 5：安卓手机真机调试或本地仿真器准备
+
+#### 方式 A：安卓手机真机调试（推荐）
 
 1. **开启开发者选项**：手机「设置 → 关于手机」，连续点击「版本号 / 系统版本」7 次，直到提示已开启开发者模式。
 2. **开启 USB 调试**：进入「设置 → 系统/更多设置 → 开发者选项」，打开 **USB 调试**。
@@ -149,6 +151,23 @@ android sdk install platforms/android-35 build-tools/35.0.0 platform-tools
    adb devices
    ```
    看到类似 `<设备序列号>    device` 即表示连接成功。
+
+#### 方式 B：按需安装轻量本地仿真器（全部落盘 `E:\Android\`）
+
+若无真机或需要本机快速验证 UI，可使用仓库内置脚本安装 Android 35 `aosp_atd` 仿真器（约 `2.5 ~ 3.5 GB`，全部安装在 `E:\Android\Sdk` 与 `E:\Android\avd`）：
+
+```powershell
+# 1. 安装 emulator + android-35 aosp_atd 镜像并创建 AVD（自动配置 1080x2400 / 4G RAM / GPU auto）
+pwsh -File ./scripts/setup-emulator.ps1 -ConfirmInstall
+
+# 2. 启动桌面仿真器窗口并自动安装拉起 nullCost 调试版（自动修复 aosp_atd 默认黑屏开关）
+pwsh -File ./scripts/start-emulator.ps1 -InstallAndLaunch
+
+# 3. 结束测试时优雅关闭仿真器
+adb -s emulator-5554 emu kill
+```
+
+> **注意**：`aosp_atd` 镜像默认关闭 HWUI 绘制（`debug.hwui.drawing_enabled=0`），若不使用 `scripts/start-emulator.ps1` 而是手动运行 `emulator.exe`，冷启动后需执行 `adb -s emulator-5554 root` 与 `adb -s emulator-5554 shell setprop debug.hwui.drawing_enabled 1` 才能正常显示画面。更多排障细节见 `docs/HARNESS.md`。
 
 ---
 

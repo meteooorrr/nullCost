@@ -35,4 +35,39 @@ Write-Host "Creating AVD '$AvdName' in $env:ANDROID_AVD_HOME ..." -ForegroundCol
 "no" | & avdmanager create avd -n $AvdName -k "system-images;android-35;aosp_atd;x86_64" --force
 if ($LASTEXITCODE -ne 0) { throw "avdmanager create avd failed with exit $LASTEXITCODE" }
 
-Write-Host "[OK] Headless emulator '$AvdName' ready at $env:ANDROID_AVD_HOME" -ForegroundColor Green
+# Patch default aosp_atd config.ini (320x640, 160dpi, GPU off) to interactive phone-grade defaults.
+$avdConfigPath = Join-Path $env:ANDROID_AVD_HOME "$AvdName.avd\config.ini"
+if (Test-Path $avdConfigPath) {
+    $overrides = [ordered]@{
+        "hw.lcd.width"   = "1080"
+        "hw.lcd.height"  = "2400"
+        "hw.lcd.density" = "420"
+        "hw.gpu.enabled" = "yes"
+        "hw.gpu.mode"    = "auto"
+        "hw.keyboard"    = "yes"
+        "hw.ramSize"     = "4G"
+        "hw.cpu.ncore"   = "4"
+        "hw.mainKeys"    = "no"
+    }
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    $updated = [System.Collections.Generic.List[string]]::new()
+    foreach ($line in (Get-Content -Path $avdConfigPath)) {
+        $key = ($line -split '=', 2)[0]
+        if ($overrides.Contains($key)) {
+            $updated.Add("$key=$($overrides[$key])")
+            [void]$seen.Add($key)
+        } else {
+            $updated.Add($line)
+        }
+    }
+    foreach ($key in $overrides.Keys) {
+        if (-not $seen.Contains($key)) {
+            $updated.Add("$key=$($overrides[$key])")
+        }
+    }
+    Set-Content -Path $avdConfigPath -Value $updated -Encoding utf8
+    Write-Host "Configured AVD display/GPU profile (1080x2400 @ 420dpi, 4G RAM, GPU auto, host keyboard)." -ForegroundColor Cyan
+}
+
+Write-Host "[OK] Emulator '$AvdName' ready at $env:ANDROID_AVD_HOME" -ForegroundColor Green
+Write-Host "     Launch GUI window: pwsh -File ./scripts/start-emulator.ps1 -InstallAndLaunch" -ForegroundColor Cyan

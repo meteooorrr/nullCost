@@ -58,6 +58,8 @@
 - **Slow gate (APK audit only)**: `pwsh -File ./scripts/slow-gate.ps1 -ApkOnly`
 - **Slow gate (full device/emulator smoke)**: `pwsh -File ./scripts/slow-gate.ps1`
   - Runs: `assembleDebug` -> `aapt2` zero-network & `.debug` audit -> safe ADB install/launch/logcat crash check.
+- **Interactive emulator GUI (with `aosp_atd` display fix)**: `pwsh -File ./scripts/start-emulator.ps1 -InstallAndLaunch`
+  - Auto-enables `debug.hwui.drawing_enabled=1` for `aosp_atd` GUI windows (add `-Build` to rebuild APK, `-Headless` for headless mode; stop via `adb -s emulator-5554 emu kill`).
 
 ## 6. Git Commit & Hook Contract
 - Hooks live in `.githooks/` (activate via `pwsh -File ./scripts/setup-hooks.ps1`):
