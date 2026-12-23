@@ -1,0 +1,498 @@
+{
+  "schema_version": 1,
+  "project": "nullCost",
+  "rules": {
+    "one_by_one": true,
+    "never_delete_or_weaken_items": true,
+    "pass_only_after_verify_cmd_green": true
+  },
+  "milestones": [
+    { "id": "M0", "name": "Harness 与 10 模块工程骨架" },
+    { "id": "M1", "name": "核心数据模型、数据库与日常记账闭环" },
+    { "id": "M2", "name": "存款、负债、借支与存款计划" },
+    { "id": "M3", "name": "多维度可视化统计与图表导出" },
+    { "id": "M4", "name": "纯离线对话记账、截图 OCR 与本地纠偏" },
+    { "id": "M5", "name": "历史账单导入与查重撤销" },
+    { "id": "M6", "name": "SAF 规范目录、一键迁移包、隐私锁与全链路验收" }
+  ],
+  "features": [
+    {
+      "id": "H-001",
+      "milestone": "M0",
+      "module": "harness",
+      "title": "落地工程 Harness 框架（AGENTS/PROGRESS/feature_list/init/scripts/githooks/docs）",
+      "acceptance": [
+        "根目录 AGENTS.md 控制在 100~150 行并覆盖隐私、防删、DAG、提交与单步闭环规范",
+        "init.ps1 与 init.sh 可在 2 秒内完成只读冷启动并输出环境、Git、进度与下一条待办",
+        "scripts/ 下 env.ps1、check-guards.ps1、fast-gate.ps1、slow-gate.ps1、adb-safe.ps1、setup-hooks.ps1、setup-emulator.ps1 齐备",
+        ".githooks/ 下 commit-msg、pre-commit、pre-push 可通过 setup-hooks.ps1 启用并生效"
+      ],
+      "verify_cmd": "pwsh -File ./init.ps1 && pwsh -File ./scripts/check-guards.ps1",
+      "gate_level": "fast",
+      "passes": true,
+      "evidence_commit": "M0-verified"
+    },
+    {
+      "id": "H-002",
+      "milestone": "M0",
+      "module": ":app",
+      "title": "搭建 10 模块 Gradle 骨架、子模块 AGENTS.md、AppContainer 与零联网 Manifest 验收",
+      "acceptance": [
+        "10 个模块（:app + 5 core + 4 feature）均包含独立 AGENTS.md、最小源码与基线单测",
+        "纯 Kotlin AppContainer 装配可运行，Debug 包使用 applicationIdSuffix .debug",
+        "全量快门禁 scripts/fast-gate.ps1 通过（guards + ktlint + detekt + compile + tests）",
+        "assembleDebug 生成 APK 且 aapt2 dump permissions 证实零 INTERNET / ACCESS_NETWORK_STATE 权限"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 && pwsh -File ./scripts/slow-gate.ps1 -ApkOnly",
+      "gate_level": "slow",
+      "passes": true,
+      "evidence_commit": "M0-verified"
+    },
+    {
+      "id": "F-001",
+      "milestone": "M1",
+      "module": ":core:model",
+      "title": "核心领域模型与整数分金额 Money 值对象",
+      "acceptance": [
+        "实现基于 Long(分) 的 Money 值对象，支持加减、符号、格式化与零浮点误差",
+        "定义 Transaction、TransactionType(支出/收入/转账/还款/余额校准)、Category、Tag、Account、AccountType、SavingsPlan、LoanRecord、LoanRepayment、CorrectionRule 等模型",
+        "支持退款关联、报销/不计入收支标记与软删除时间戳字段",
+        ":core:model 保持纯 JVM 无 Android 依赖，单元测试覆盖核心运算与边界值"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :core:model",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-002",
+      "milestone": "M1",
+      "module": ":core:database",
+      "title": "Room 数据库 V1、全表 DAO、Schema 导出与显式迁移基线",
+      "acceptance": [
+        "建立 NullCostDatabase(version=1, exportSchema=true) 与全部实体表及索引",
+        "严禁使用 fallbackToDestructiveMigration，配置显式 Migration 注册入口",
+        "实现交易/日汇总/周期汇总/分类/账户/存款计划/借支/纠偏词典/导入批次 DAO",
+        "使用 Robolectric/内存数据库测试验证增删改查、软删除过滤与聚合查询精度"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :core:database",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-003",
+      "milestone": "M1",
+      "module": ":core:ui",
+      "title": "Material 3 主题、金额格式化与小眼睛隐私遮罩组件",
+      "acceptance": [
+        "定义 nullCost 极简 Material 3 色彩/排版主题（支持亮暗模式）",
+        "提供全局隐私隐藏状态（小眼睛开关）与统一金额展示组件（隐藏时显示 ****）",
+        "提供通用日汇总条、分类图标徽章、空状态与二次确认弹窗组件",
+        "包含 Robolectric Compose UI 单元测试验证隐藏金额与基础组件渲染"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :core:ui",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-004",
+      "milestone": "M1",
+      "module": ":feature:settings",
+      "title": "自定义一级快捷分类与标签管理",
+      "acceptance": [
+        "内置默认常用收支分类种子数据（首次启动初始化且不覆盖用户修改）",
+        "支持用户新增、编辑名称/图标/颜色、拖拽或按钮排序、停用分类（停用不影响历史统计）",
+        "支持管理可选标签列表",
+        "提供 ViewModel 与 Robolectric Compose UI 测试"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:settings",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-005",
+      "milestone": "M1",
+      "module": ":feature:ledger",
+      "title": "手动快捷记账页与账户混合联动",
+      "acceptance": [
+        "支持支出、收入、转账、还信用卡/还花呗四种记账类型",
+        "快捷分类图标网格点选即记，支持日期时间、备注、可选标签与可选账户",
+        "混合联动：选择账户时自动增减对应余额；转账/还款双边联动且不计入日常收支统计",
+        "单元测试覆盖余额联动与未选账户记账场景"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:ledger",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-006",
+      "milestone": "M1",
+      "module": ":feature:ledger",
+      "title": "首页按日分组流水列表与每日收入/支出/结余小汇总",
+      "acceptance": [
+        "按日期倒序分组展示流水，每天顶部显示当日总收入、总支出、当日结余",
+        "支持月份快速切换、点击查看/编辑单笔流水",
+        "顶部集成小眼睛一键隐藏金额开关",
+        "通过 ViewModel 与 Robolectric Compose UI 测试验证日汇总计算准确"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:ledger",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-007",
+      "milestone": "M1",
+      "module": ":feature:ledger",
+      "title": "退款冲抵原支出与报销/不计入收支标记",
+      "acceptance": [
+        "支持对已有支出登记全部或部分退款，统计口径按净支出冲抵且账户余额同步回退",
+        "支持标记单笔记录为“报销/不计入收支”，不虚增个人真实日常消费",
+        "单元测试覆盖部分退款、全额退款与不计入收支的日/月汇总计算"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:ledger",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-008",
+      "milestone": "M1",
+      "module": ":feature:ledger",
+      "title": "回收站软删除、一键恢复与手动彻底删除",
+      "acceptance": [
+        "删除流水默认软删除进入回收站（不立即物理删除），同时安全回滚关联账户余额",
+        "回收站列表支持一键恢复（重新计入统计与余额）",
+        "仅在回收站内经用户弹窗二次确认“彻底删除”才物理删除，系统永不自动清空回收站",
+        "测试验证软删除、恢复、二次确认彻底删除全流程与余额一致性"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:ledger",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-009",
+      "milestone": "M2",
+      "module": ":feature:assets",
+      "title": "存款与负债账户明细管理",
+      "acceptance": [
+        "支持新增/编辑/归档银行卡、支付宝、微信、现金、信用卡、花呗及自定义账户",
+        "负债账户支持可选记录信用额度、账单日与还款日",
+        "支持按资产账户与负债账户分组展示当前明细余额",
+        "单元测试覆盖各类账户创建、归档与余额展示"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:assets",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-010",
+      "milestone": "M2",
+      "module": ":feature:assets",
+      "title": "总资产/总负债/净资产汇总与手动余额校准",
+      "acceptance": [
+        "资产页顶部实时汇总总资产、总负债与净资产（支持小眼睛隐藏金额）",
+        "支持对任意账户执行手动余额校准，自动生成独立“余额校准”记录，绝不篡改历史流水且不计入日常消费",
+        "单元测试验证净资产公式与余额校准记录生成"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:assets",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-011",
+      "milestone": "M2",
+      "module": ":feature:assets",
+      "title": "多专项存款计划与进度追踪",
+      "acceptance": [
+        "支持创建多个存款计划（目标名称、目标金额、目标日期、自由勾选计入账户）",
+        "自动按所选账户余额计算当前已存金额、完成百分比进度条与剩余月均储蓄缺口",
+        "单元测试覆盖多计划余额汇总、已完成与逾期日期边界场景"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:assets",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-012",
+      "milestone": "M2",
+      "module": ":feature:assets",
+      "title": "借支台账（借出/借入）与分次还款核销",
+      "acceptance": [
+        "拆分“借出（别人欠我）”与“借入（我欠别人）”，记录往来人、金额、日期与备注",
+        "支持分次还款核销并自动更新未结清余额，全部还清后标记已结清",
+        "借支余额按口径体现在资产/负债明细中，可选联动账户资金流",
+        "单元测试覆盖部分核销、多次核销与结清状态流转"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:assets",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-013",
+      "milestone": "M3",
+      "module": ":feature:stats",
+      "title": "周/月/年多周期统计引擎与往年往月历史回看",
+      "acceptance": [
+        "支持周、月、年三态切换，并可自由选择任意往年/往月/往周（覆盖导入的多年度历史数据）",
+        "统一遵循净支出统计口径（排除转账/还款/不计入收支/已删除记录，冲抵退款）",
+        "单元测试验证跨年、闰年、多年度历史数据汇总与口径准确性"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:stats",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-014",
+      "milestone": "M3",
+      "module": ":feature:stats",
+      "title": "收支趋势折线/柱状图与同比环比对比",
+      "acceptance": [
+        "绘制周（按天）、月（按天）、年（按月）收支趋势折线/柱状图，点击节点显示精确数值",
+        "展示当期收支结余及同比/环比增减百分比卡片",
+        "通过单测与 Robolectric UI 测试验证空数据与多数据点渲染不崩溃"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:stats",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-015",
+      "milestone": "M3",
+      "module": ":feature:stats",
+      "title": "分类占比饼图/排行与每日收支热力/柱图",
+      "acceptance": [
+        "实现分类支出/收入占比饼图及按金额降序排行（含占比百分比与笔数，点击可查看该分类明细）",
+        "实现月度每日收支热力/柱状图分布视图",
+        "通过单测与 Robolectric UI 测试"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:stats",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-016",
+      "milestone": "M3",
+      "module": ":feature:stats",
+      "title": "统计报表高清 PNG 渲染与导出",
+      "acceptance": [
+        "将当前选中的周/月/年统计汇总与图表合成为排版清晰的高清 PNG 报表图片",
+        "导出文件按规范命名（如 stats_2026_05.png）并预留写入 SAF charts/ 目录或系统保存接口",
+        "测试验证离屏渲染输出有效非空 Bitmap/PNG 字节流"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:stats",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-017",
+      "milestone": "M4",
+      "module": ":core:parser",
+      "title": "纯离线自然语言对话记账解析器",
+      "acceptance": [
+        "支持单条与多条混合输入（如“买菜 35.5 微信”、“午饭28 奶茶15”、“昨天打车18”、“工资 8000 招商”）",
+        "准确解析金额(Long 分)、收支方向、相对日期(今天/昨天/前天/具体日期)、账户线索、分类线索与备注",
+        "纯 JVM 单元测试覆盖不少于 25 个真实中文口语样例与异常边界"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :core:parser",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-018",
+      "milestone": "M4",
+      "module": ":core:parser",
+      "title": "本地关键词/商户自动纠偏词典引擎",
+      "acceptance": [
+        "支持内置默认分类词典与用户纠偏规则（用户纠偏优先级高于默认规则）",
+        "当用户修改识别结果的分类时生成或更新关键词/商户映射规则并持久化",
+        "纯 JVM 单测验证精确商户匹配、关键词匹配、权重冲突与学习后立即生效"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :core:parser",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-019",
+      "milestone": "M4",
+      "module": ":feature:ledger",
+      "title": "对话式快捷记账交互与确认入账卡片",
+      "acceptance": [
+        "记账页提供对话式输入框，解析后弹出可编辑确认卡片（支持一次确认多条）",
+        "用户在确认卡片上更改分类后自动写入纠偏词典并提示已记住该偏好",
+        "全程纯离线执行，通过 ViewModel 与 Robolectric UI 测试"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:ledger",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-020",
+      "milestone": "M4",
+      "module": ":feature:ledger",
+      "title": "微信/支付宝支付与账单截图离线 OCR 解析",
+      "acceptance": [
+        "使用系统 Photo Picker 选图（不申请全部相册权限），集成内置离线 ML Kit 中文 OCR（无 Play Services 依赖）",
+        "在 :core:parser 中实现微信/支付宝支付成功页与账单详情页 OCR 文本结构化抽取（金额、商户、时间、支付方式、方向）",
+        "识别后进入确认卡片入账并支持纠偏学习；单测覆盖模拟 OCR 文本，并验证 APK 仍零网络权限"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 && pwsh -File ./scripts/slow-gate.ps1 -ApkOnly",
+      "gate_level": "slow",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-021",
+      "milestone": "M5",
+      "module": ":core:parser",
+      "title": "微信支付官方账单 CSV/XLSX 解析器",
+      "acceptance": [
+        "自动处理 UTF-8 BOM、跳过顶部汇总说明行定位真实表头、解析带 ¥ 符号金额为 Long 分",
+        "正确识别支出、收入与“/”或“不计收支”的中性交易（零钱提现/信用卡还款等）",
+        "支持 CSV 与 XLSX 格式，纯 JVM 单测覆盖真实脱敏微信账单样本"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :core:parser",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-022",
+      "milestone": "M5",
+      "module": ":core:parser",
+      "title": "支付宝官方账单 CSV/XLSX 解析器",
+      "acceptance": [
+        "自动探测并解码 GBK/GB18030 与 UTF-8 编码，跳过顶部汇总行精确定位表头",
+        "正确处理退款/交易关闭/不计收支条目，提取时间、金额、收支方向、交易对方与商品说明",
+        "纯 JVM 单测覆盖 GBK 编码与脱敏支付宝账单样本"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :core:parser",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-023",
+      "milestone": "M5",
+      "module": ":core:parser",
+      "title": "自定义 CSV/XLSX 列映射引擎与导入查重算法",
+      "acceptance": [
+        "支持用户自定义列映射配置（日期/金额/方向/分类/账户/备注列）及多种日期/金额格式解析",
+        "查重算法基于“日期时间窗口 + 金额 + 方向 + 摘要相似度”标出疑似重复条目",
+        "纯 JVM 单元测试覆盖列映射、容错行报告与精确/模糊查重"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :core:parser",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-024",
+      "milestone": "M5",
+      "module": ":feature:settings",
+      "title": "历史账单导入向导、分类映射与按批次撤销",
+      "acceptance": [
+        "提供微信/支付宝/自定义表格导入向导，默认仅补录历史流水、绝不回溯改动当前账户余额",
+        "导入前预览展示疑似重复项（默认勾选跳过）及未知分类处理（映射已有分类或一键新建）",
+        "每次导入分配批次号，支持用户在导入记录页手动撤销整批导入（软删除可回溯）",
+        "通过 ViewModel 与 Robolectric UI 测试"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:settings",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-025",
+      "milestone": "M6",
+      "module": ":core:storage",
+      "title": "SAF 规范公开目录（Documents/NullCost/）绑定与只增不删管理",
+      "acceptance": [
+        "通过 Android SAF OPEN_DOCUMENT_TREE 持久化目录授权，自动确保 records/、backups/、charts/、imports/、receipts/ 五个子目录规范存在",
+        "严格遵循只增不删原则，不自动删除任何历史导出与备份文件",
+        "提供目录健康检查与清晰的权限失效重新授权引导",
+        "通过单元测试覆盖目录树规划与文件命名规范"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :core:storage",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-026",
+      "milestone": "M6",
+      "module": ":core:storage",
+      "title": "按年份明文 CSV 同步导出与统计图/凭证落盘",
+      "acceptance": [
+        "支持按年份生成标准 UTF-8 BOM 明文 CSV（records/2024.csv、2025.csv...），Excel 打开无乱码",
+        "支持将统计 PNG 导出至 charts/，主动留存的记账截图按 receipts/YYYY/MM/ 存放",
+        "单元测试验证 CSV 转义、按年拆分与往年多年度数据导出完整性"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :core:storage",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-027",
+      "milestone": "M6",
+      "module": ":feature:settings",
+      "title": "换机迁移一键完整备份包与全量恢复",
+      "acceptance": [
+        "在 backups/ 生成带时间戳与版本校验和的完整迁移包（含全部账目、回收站、账户、分类、标签、存款计划、借支与纠偏词典）",
+        "恢复前校验格式与完整性，支持一键恢复到新手机或重装后的空库（恢复前自动先生成当前库快照，防止意外覆盖）",
+        "单元测试验证 导出 -> 清空 -> 恢复 的 100% 字节级/数据级等价性"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :core:storage && pwsh -File ./scripts/fast-gate.ps1 -Module :feature:settings",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-028",
+      "milestone": "M6",
+      "module": ":feature:settings",
+      "title": "纯本地生物识别 / PIN 隐私锁",
+      "acceptance": [
+        "支持开启/关闭应用启动与切回前台隐私锁，支持指纹/面部（BiometricPrompt）与本地加盐哈希 PIN 兜底",
+        "锁屏页不泄露任何账目与金额信息，关闭系统最近任务缩略图泄漏（FLAG_SECURE 可选开关）",
+        "通过单元测试覆盖 PIN 哈希校验与锁定状态机"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:settings",
+      "gate_level": "fast",
+      "passes": false,
+      "evidence_commit": null
+    },
+    {
+      "id": "F-029",
+      "milestone": "M6",
+      "module": ":app",
+      "title": "V1 全链路慢门禁验收（零联网终检 + 设备/仿真器安装冒烟）",
+      "acceptance": [
+        "全量快门禁 scripts/fast-gate.ps1 100% 通过",
+        "慢门禁 scripts/slow-gate.ps1 全绿：APK 零网络权限、真机或无头仿真器安装 com.nullcost.app.debug 并冷启动无崩溃",
+        "端到端覆盖记账、日汇总、资产计划、统计图表、对话/导入与备份恢复核心链路"
+      ],
+      "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 && pwsh -File ./scripts/slow-gate.ps1",
+      "gate_level": "slow",
+      "passes": false,
+      "evidence_commit": null
+    }
+  ]
+}

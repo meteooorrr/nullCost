@@ -1,0 +1,31 @@
+# Gradle & Build
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+
+# Harness transient logs & local overrides
+.harness/logs/
+.harness/tmp/
+
+# Signing keys & secrets (NEVER commit)
+*.jks
+*.keystore
+keystore.properties
+*.p12
+*.pem
+
+# OS
+.DS_Store
+Thumbs.db

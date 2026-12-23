@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+# Full fast-gate verification before push.
+set -eu
+
+if command -v pwsh.exe >/dev/null 2>&1; then
+    pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "./scripts/fast-gate.ps1"
+elif command -v pwsh >/dev/null 2>&1; then
+    pwsh -NoProfile -ExecutionPolicy Bypass -File "./scripts/fast-gate.ps1"
+else
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "./scripts/fast-gate.ps1"
+fi

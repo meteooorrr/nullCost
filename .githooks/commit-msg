@@ -1,0 +1,30 @@
+#!/usr/bin/env sh
+# Enforce Conventional Commits + Feature/Harness ID template:
+#   <type>(<scope>): [<ID>] <concise summary>
+set -eu
+
+MSG_FILE="$1"
+FIRST_LINE="$(head -n 1 "$MSG_FILE" | tr -d '\r')"
+
+# Allow git-generated merge/revert commits
+case "$FIRST_LINE" in
+    Merge\ *|Revert\ *)
+        exit 0
+        ;;
+esac
+
+PATTERN='^(feat|fix|refactor|test|docs|chore|build)\((harness|app|core-model|core-parser|core-database|core-storage|core-ui|feature-ledger|feature-stats|feature-assets|feature-settings|deps)\): \[(H|F)-[0-9]{3}\] .{3,}$'
+
+if ! printf '%s\n' "$FIRST_LINE" | grep -Eq "$PATTERN"; then
+    echo "" >&2
+    echo "[commit-msg BLOCKED] Commit message does not match nullCost template." >&2
+    echo "  Got:      $FIRST_LINE" >&2
+    echo "  Expected: <type>(<scope>): [<ID>] <concise summary>" >&2
+    echo "  Types:    feat|fix|refactor|test|docs|chore|build" >&2
+    echo "  Scopes:   harness|app|core-model|core-parser|core-database|core-storage|core-ui|feature-ledger|feature-stats|feature-assets|feature-settings|deps" >&2
+    echo "  Example:  feat(core-parser): [F-017] implement offline chat expense parser" >&2
+    echo "" >&2
+    exit 1
+fi
+
+exit 0

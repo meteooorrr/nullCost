@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+# Fast pre-commit guard: block secret/keystore files and run static safety/DAG guards.
+set -eu
+
+STAGED_SECRETS="$(git diff --cached --name-only | grep -Ei '\.(jks|keystore|p12|pem)$|keystore\.properties$' || true)"
+if [ -n "$STAGED_SECRETS" ]; then
+    echo "[pre-commit BLOCKED] Refusing to commit signing key or secret file:" >&2
+    echo "$STAGED_SECRETS" >&2
+    exit 1
+fi
+
+if command -v pwsh.exe >/dev/null 2>&1; then
+    pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "./scripts/check-guards.ps1"
+elif command -v pwsh >/dev/null 2>&1; then
+    pwsh -NoProfile -ExecutionPolicy Bypass -File "./scripts/check-guards.ps1"
+else
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "./scripts/check-guards.ps1"
+fi
