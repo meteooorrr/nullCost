@@ -3,12 +3,15 @@
 Slow Gate for nullCost:
 1. Build debug APK (:app:assembleDebug)
 2. Inspect built APK via aapt2 for zero network permissions and .debug package ID
-3. Unless -ApkOnly: install & smoke-launch on connected ADB device, or auto-boot headless aosp_atd emulator in E:\Android\avd.
+3. Unless -ApkOnly: install & smoke-launch on connected ADB device (preferring physical phone),
+   or auto-boot headless aosp_atd emulator in E:\Android\avd (unless -PhysicalOnly is set).
 #>
 [CmdletBinding()]
 param(
     [switch]$ApkOnly,
-    [string]$AvdName = "nullcost_api35_atd"
+    [string]$AvdName = "nullcost_api35_atd",
+    [string]$Serial = "",
+    [switch]$PhysicalOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -58,20 +61,61 @@ try {
 
     Write-Host "=== Slow Gate: Stage 3 - Device / Headless Emulator Smoke Test ===" -ForegroundColor Cyan
     & adb start-server 2>$null | Out-Null
-    $devices = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\adb-safe.ps1" -Action devices)
+    $allTargets = @(& "$PSScriptRoot\adb-safe.ps1" -Action devices-detail)
+    $onlineTargets = @($allTargets | Where-Object { $_.State -eq "device" })
+    $onlinePhysical = @($onlineTargets | Where-Object { -not $_.IsEmulator })
+    $blockedPhysical = @($allTargets | Where-Object { (-not $_.IsEmulator) -and ($_.State -ne "device") })
     $targetSerial = ""
 
-    if ($devices.Count -gt 0) {
-        $targetSerial = $devices[0]
+    if (-not [string]::IsNullOrWhiteSpace($Serial)) {
+        if ($PhysicalOnly -and ($Serial -like "emulator-*")) {
+            throw "-PhysicalOnly cannot be combined with emulator serial '$Serial'."
+        }
+        $match = $allTargets | Where-Object { $_.Serial -eq $Serial } | Select-Object -First 1
+        if (-not $match) {
+            throw "Requested ADB serial '$Serial' was not found. Run 'pwsh -File ./scripts/verify-device.ps1 -CheckOnly' to inspect connected targets."
+        }
+        if ($match.State -ne "device") {
+            throw "Requested ADB serial '$Serial' is in state '$($match.State)'. Unlock phone and accept the USB debugging prompt (or reconnect wireless ADB)."
+        }
+        $targetSerial = $match.Serial
+        Write-Host "  Using explicit target: $targetSerial" -ForegroundColor Cyan
+    } elseif ($PhysicalOnly) {
+        if ($onlinePhysical.Count -eq 1) {
+            $targetSerial = $onlinePhysical[0].Serial
+            Write-Host "  Using connected physical device: $targetSerial ($($onlinePhysical[0].Model))" -ForegroundColor Cyan
+        } elseif ($onlinePhysical.Count -gt 1) {
+            $choices = ($onlinePhysical | ForEach-Object { "$($_.Serial) ($($_.Model))" }) -join ", "
+            throw "Multiple physical devices online: $choices. Re-run with -Serial <id>."
+        } elseif ($blockedPhysical.Count -gt 0) {
+            $detail = ($blockedPhysical | ForEach-Object { "$($_.Serial): $($_.State)" }) -join ", "
+            throw "Physical device detected but not authorized/ready ($detail). Unlock phone, tap 'Allow USB debugging', then retry."
+        } else {
+            throw "No physical Android device connected (-PhysicalOnly forbids emulator fallback). Connect phone via USB/wireless ADB or see docs/REAL_DEVICE_VERIFICATION.md."
+        }
+    } elseif ($onlinePhysical.Count -gt 0) {
+        $targetSerial = $onlinePhysical[0].Serial
+        Write-Host "  Using connected physical device: $targetSerial ($($onlinePhysical[0].Model))" -ForegroundColor Cyan
+    } elseif ($onlineTargets.Count -gt 0) {
+        if ($blockedPhysical.Count -gt 0) {
+            $detail = ($blockedPhysical | ForEach-Object { "$($_.Serial): $($_.State)" }) -join ", "
+            Write-Host "  [WARN] Ignoring non-ready physical device ($detail); using online target instead." -ForegroundColor Yellow
+        }
+        $targetSerial = $onlineTargets[0].Serial
         Write-Host "  Using connected target: $targetSerial" -ForegroundColor Cyan
     } else {
+        if ($blockedPhysical.Count -gt 0) {
+            $detail = ($blockedPhysical | ForEach-Object { "$($_.Serial): $($_.State)" }) -join ", "
+            Write-Host "  [WARN] Physical device detected but not ready ($detail). Approve USB debugging to test on phone; falling back to headless emulator..." -ForegroundColor Yellow
+        }
+
         $emuBin = Join-Path $env:ANDROID_HOME "emulator\emulator.exe"
         $avdIni = Join-Path $env:ANDROID_AVD_HOME "$AvdName.ini"
         if (-not (Test-Path $emuBin) -or -not (Test-Path $avdIni)) {
             throw "No ADB device connected and headless emulator '$AvdName' is not installed yet. Connect a phone with USB debugging OR run 'pwsh -File ./scripts/setup-emulator.ps1' (or pass -ApkOnly)."
         }
 
-        Write-Host "  No phone connected; booting headless emulator '$AvdName' from $env:ANDROID_AVD_HOME ..." -ForegroundColor Cyan
+        Write-Host "  No online device connected; booting headless emulator '$AvdName' from $env:ANDROID_AVD_HOME ..." -ForegroundColor Cyan
         $emuLog = Join-Path $logDir "emulator-$stamp.log"
         $startedEmulatorProc = Start-Process -FilePath $emuBin -ArgumentList @(
             "-avd", $AvdName,
@@ -83,7 +127,7 @@ try {
         $deadline = (Get-Date).AddSeconds(120)
         while ((Get-Date) -lt $deadline) {
             Start-Sleep -Seconds 3
-            $emuList = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\adb-safe.ps1" -Action devices | Where-Object { $_ -like "emulator-*" })
+            $emuList = @(& "$PSScriptRoot\adb-safe.ps1" -Action devices | Where-Object { $_ -like "emulator-*" })
             if ($emuList.Count -gt 0) {
                 $emulatorSerial = $emuList[0]
                 $booted = (& adb -s $emulatorSerial shell getprop sys.boot_completed 2>$null) -join ""
@@ -99,12 +143,13 @@ try {
         Write-Host "  Headless emulator ready: $targetSerial" -ForegroundColor Green
     }
 
-    & pwsh -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\adb-safe.ps1" -Action install -Serial $targetSerial -ApkPath $apkPath
-    & pwsh -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\adb-safe.ps1" -Action launch -Serial $targetSerial
+    & "$PSScriptRoot\adb-safe.ps1" -Action install -Serial $targetSerial -ApkPath $apkPath
+    & "$PSScriptRoot\adb-safe.ps1" -Action launch -Serial $targetSerial
     Start-Sleep -Seconds 4
-    & pwsh -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\adb-safe.ps1" -Action logcat-check -Serial $targetSerial
+    & "$PSScriptRoot\adb-safe.ps1" -Action logcat-check -Serial $targetSerial
+    & "$PSScriptRoot\adb-safe.ps1" -Action verify-permissions -Serial $targetSerial
 
-    Write-Host "`n[SLOW GATE PASS] Full APK audit + device smoke succeeded. Log: $logFile" -ForegroundColor Green
+    Write-Host "`n[SLOW GATE PASS] Full APK audit + device smoke + permission check succeeded. Log: $logFile" -ForegroundColor Green
     exit 0
 }
 catch {

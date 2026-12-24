@@ -7,7 +7,7 @@
 | 组件 | 文件/目录 | 职责 |
 | --- | --- | --- |
 | **I (Instructions)** | `AGENTS.md` + `.githooks/` + `scripts/check-guards.ps1` | 100~150 行根约束 + 不可绕过的自动化红线拦截 |
-| **T (Tools)** | `scripts/adb-safe.ps1`, `scripts/setup-emulator.ps1`, `scripts/start-emulator.ps1` | JDK 17、Android SDK 35、白名单 ADB、按需 `aosp_atd` 仿真器安装与窗口/无头启动 |
+| **T (Tools)** | `scripts/adb-safe.ps1`, `scripts/verify-device.ps1`, `scripts/setup-emulator.ps1`, `scripts/start-emulator.ps1` | JDK 17、Android SDK 35、白名单 ADB、一键真机验证、按需 `aosp_atd` 仿真器安装与窗口/无头启动 |
 | **E (Environment)** | `scripts/env.ps1`, `gradle.properties` | 统一环境变量（全落 `E:\Android\`）、可选镜像开关、日志目录 `.harness/logs/` |
 | **S (Status)** | 各子模块 `AGENTS.md`、`PROGRESS.md`、`docs/` | 模块不变契约 + 跨 Session 进度 + 架构/数据文档 |
 | **F (Feedback)** | `scripts/fast-gate.ps1`, `scripts/slow-gate.ps1` | 快慢双门禁 + 结构化精简摘要 + 详细日志落盘 |
@@ -42,7 +42,13 @@
   1. 编译 `assembleDebug`；
   2. 使用 `aapt2 dump permissions` 终检 APK 二进制，确保零 `INTERNET` / `ACCESS_NETWORK_STATE` 权限；
   3. 参数 `-ApkOnly` 可在无设备/未装仿真器时完成前两步校验；
-  4. 完整模式下通过 `scripts/adb-safe.ps1` 优先检测已连真机；若无真机则自动启动 `E:\Android\avd` 下的无头 `aosp_atd` 仿真器，安装 `com.nullcost.app.debug`、启动主 Activity、检查 `logcat` 崩溃日志，结束后自动关闭仿真器。
+  4. 完整模式下通过 `scripts/adb-safe.ps1` 优先检测已连真机（支持 `-PhysicalOnly` 严禁回落仿真器，或 `-Serial <id>` 显式锁机）；若无真机且未传 `-PhysicalOnly`，则自动启动 `E:\Android\avd` 下的无头 `aosp_atd` 仿真器，安装 `com.nullcost.app.debug`、启动主 Activity、检查 `logcat` 崩溃日志与机端 `dumpsys` 零联网权限，结束后自动关闭由其拉起的仿真器。
+
+### 真机（实机）验证入口（`scripts/verify-device.ps1`）
+- 当需要连接实体安卓手机进行验证时，**必须遵循** [`docs/REAL_DEVICE_VERIFICATION.md`](./REAL_DEVICE_VERIFICATION.md)：
+  - 预检连接、授权状态、`API >= 26` 与包隔离：`pwsh -File ./scripts/verify-device.ps1 -CheckOnly`
+  - 一键构建、`aapt2` 静态审计、安全安装冷启动、机端崩溃与零联网权限双检：`pwsh -File ./scripts/verify-device.ps1`
+  - 严禁静默回落仿真器，并严格将所有写操作限定在 `com.nullcost.app.debug`。
 
 ## 4. 仿真器安装、启动与注意事项
 

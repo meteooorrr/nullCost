@@ -150,7 +150,11 @@ android sdk install platforms/android-35 build-tools/35.0.0 platform-tools
    ```powershell
    adb devices
    ```
-   看到类似 `<设备序列号>    device` 即表示连接成功。
+   看到类似 `<设备序列号>    device` 即表示连接成功。随后可直接运行工程预检与一键部署脚本（完整真机 SOP、Android 11+ 无线调试与手工验收清单见 `docs/REAL_DEVICE_VERIFICATION.md`）：
+   ```powershell
+   pwsh -File ./scripts/verify-device.ps1 -CheckOnly
+   pwsh -File ./scripts/verify-device.ps1
+   ```
 
 #### 方式 B：按需安装轻量本地仿真器（全部落盘 `E:\Android\`）
 
@@ -210,8 +214,8 @@ adb devices
 # 编译调试版 APK（输出到 app\build\outputs\apk\debug\app-debug.apk）
 .\gradlew.bat assembleDebug
 
-# 直接安装或覆盖安装到已连接的手机
-adb install -r app\build\outputs\apk\debug\app-debug.apk
+# 通过工程白名单安全脚本部署到已连接真机并校验零联网与无崩溃（推荐，严禁对非 debug 包裸跑 adb 写操作）
+pwsh -File ./scripts/verify-device.ps1
 
 # 编译正式发布版 APK（后续配置签名密钥后使用）
 .\gradlew.bat assembleRelease

@@ -57,7 +57,9 @@
   - Runs: `check-guards` -> `ktlintCheck` -> `detekt` -> compile -> JVM unit & Robolectric Compose UI tests.
 - **Slow gate (APK audit only)**: `pwsh -File ./scripts/slow-gate.ps1 -ApkOnly`
 - **Slow gate (full device/emulator smoke)**: `pwsh -File ./scripts/slow-gate.ps1`
-  - Runs: `assembleDebug` -> `aapt2` zero-network & `.debug` audit -> safe ADB install/launch/logcat crash check.
+  - Runs: `assembleDebug` -> `aapt2` zero-network & `.debug` audit -> safe ADB install/launch/logcat/permission check (add `-PhysicalOnly` or `-Serial <id>` to lock onto a physical phone).
+- **Real-device verification (physical Android only)**: `pwsh -File ./scripts/verify-device.ps1`
+  - Pre-flight check only: `pwsh -File ./scripts/verify-device.ps1 -CheckOnly` (strictly targets physical devices, never falls back to emulator; follow `docs/REAL_DEVICE_VERIFICATION.md`).
 - **Interactive emulator GUI (with `aosp_atd` display fix)**: `pwsh -File ./scripts/start-emulator.ps1 -InstallAndLaunch`
   - Auto-enables `debug.hwui.drawing_enabled=1` for `aosp_atd` GUI windows (add `-Build` to rebuild APK, `-Headless` for headless mode; stop via `adb -s emulator-5554 emu kill`).
 
@@ -78,3 +80,4 @@
 - `docs/ARCHITECTURE.md`: Module boundaries, `AppContainer`, and testing strategy.
 - `docs/DATA_SCHEMA.md`: Room schema, migration rules, and `Documents/NullCost/` SAF layout.
 - `docs/ENV_SETUP.md`: Windows lightweight Android SDK setup guide.
+- `docs/REAL_DEVICE_VERIFICATION.md`: Physical Android device verification SOP, safety checks, and manual checklist.
