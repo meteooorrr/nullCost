@@ -1,6 +1,7 @@
 package com.nullcost.app
 
 import android.content.Context
+import android.content.Intent
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.nullcost.core.database.NullCostDatabaseFactory
@@ -10,6 +11,7 @@ import com.nullcost.core.model.LedgerCalculator
 import com.nullcost.core.model.LoanDirection
 import com.nullcost.core.model.Money
 import com.nullcost.core.model.TransactionType
+import com.nullcost.core.storage.SafHealthStatus
 import com.nullcost.feature.assets.AccountCreateDraft
 import com.nullcost.feature.assets.BalanceCalibrationDraft
 import com.nullcost.feature.assets.BalanceCalibrationResult
@@ -40,6 +42,11 @@ class AppContainerTest {
         val container = AppContainer(context)
         assertEquals("nullcost.db", container.databaseName)
         assertEquals(5, container.storageSubdirectories.size)
+        val initialHealth = container.safStorageManager.checkHealth()
+        assertEquals(SafHealthStatus.NOT_BOUND, initialHealth.status)
+        assertTrue(initialHealth.guidance.requiresReauthorization)
+        val treeIntent = container.safStorageManager.buildOpenDocumentTreeIntent()
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, treeIntent.action)
     }
 
     @Test
