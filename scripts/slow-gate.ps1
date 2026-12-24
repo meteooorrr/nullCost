@@ -57,6 +57,7 @@ try {
     }
 
     Write-Host "=== Slow Gate: Stage 3 - Device / Headless Emulator Smoke Test ===" -ForegroundColor Cyan
+    & adb start-server 2>$null | Out-Null
     $devices = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\adb-safe.ps1" -Action devices)
     $targetSerial = ""
 
@@ -82,7 +83,7 @@ try {
         $deadline = (Get-Date).AddSeconds(120)
         while ((Get-Date) -lt $deadline) {
             Start-Sleep -Seconds 3
-            $emuList = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\adb-safe.ps1" -Action devices) | Where-Object { $_ -like "emulator-*" }
+            $emuList = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\adb-safe.ps1" -Action devices | Where-Object { $_ -like "emulator-*" })
             if ($emuList.Count -gt 0) {
                 $emulatorSerial = $emuList[0]
                 $booted = (& adb -s $emulatorSerial shell getprop sys.boot_completed 2>$null) -join ""
