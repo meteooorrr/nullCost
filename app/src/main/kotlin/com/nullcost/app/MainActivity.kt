@@ -39,6 +39,7 @@ import com.nullcost.feature.settings.CategoryTagRepository
 import com.nullcost.feature.settings.SETTINGS_ROUTE
 import com.nullcost.feature.settings.SettingsRoute
 import com.nullcost.feature.stats.STATS_ROUTE
+import com.nullcost.feature.stats.StatsRepository
 import com.nullcost.feature.stats.StatsRoute
 
 class MainActivity : ComponentActivity() {
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
                 ProvidePrivacyMask(controller = privacyController) {
                     NullCostAppShell(
                         ledgerRepository = container.ledgerRepository,
+                        statsRepository = container.statsRepository,
                         assetsRepository = container.assetsRepository,
                         savingsPlanRepository = container.savingsPlanRepository,
                         loanRepository = container.loanRepository,
@@ -76,6 +78,7 @@ private enum class TopDestination(
 @Composable
 fun NullCostAppShell(
     ledgerRepository: LedgerRepository? = null,
+    statsRepository: StatsRepository? = null,
     assetsRepository: AssetsRepository? = null,
     savingsPlanRepository: SavingsPlanRepository? = null,
     loanRepository: LoanRepository? = null,
@@ -119,7 +122,7 @@ fun NullCostAppShell(
                 .consumeWindowInsets(innerPadding),
         ) {
             composable(LEDGER_ROUTE) { LedgerRoute(repository = ledgerRepository) }
-            composable(STATS_ROUTE) { StatsRoute() }
+            composable(STATS_ROUTE) { StatsRoute(repository = statsRepository) }
             composable(ASSETS_ROUTE) {
                 AssetsRoute(
                     repository = assetsRepository,

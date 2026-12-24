@@ -10,6 +10,7 @@ import com.nullcost.feature.assets.LoanRepository
 import com.nullcost.feature.assets.SavingsPlanRepository
 import com.nullcost.feature.ledger.LedgerRepository
 import com.nullcost.feature.settings.CategoryTagRepository
+import com.nullcost.feature.stats.StatsRepository
 
 /**
  * Pure-Kotlin dependency injection container wired via constructor injection.
@@ -31,6 +32,10 @@ class AppContainer(
 
     val ledgerRepository: LedgerRepository by lazy {
         LedgerRepository(database = database)
+    }
+
+    val statsRepository: StatsRepository by lazy {
+        StatsRepository(database = database)
     }
 
     val assetsRepository: AssetsRepository by lazy {

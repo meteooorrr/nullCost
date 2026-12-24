@@ -18,6 +18,8 @@ import com.nullcost.feature.assets.LoanRepaymentDraft
 import com.nullcost.feature.assets.SavingsPlanCreateDraft
 import com.nullcost.feature.ledger.LedgerHomeViewModel
 import com.nullcost.feature.ledger.QuickTransactionDraft
+import com.nullcost.feature.ledger.RefundDraft
+import com.nullcost.feature.stats.StatsPeriodEngine
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.first
@@ -327,6 +329,69 @@ class AppContainerTest {
             assertEquals(Money.ofYuan(10_000L), endNetWorth.totalAssets)
             assertEquals(Money.ofYuan(500L), endNetWorth.totalLiabilities)
             assertEquals(Money.ofYuan(9_500L), endNetWorth.netWorth)
+        } finally {
+            inMemoryDb.close()
+        }
+    }
+
+    @Test
+    fun statsRepositoryAggregatesLedgerTransactionsAcrossHistoricalPeriods() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inMemoryDb = NullCostDatabaseFactory.createInMemory(context, allowMainThreadQueries = true)
+        try {
+            val container = AppContainer(appContext = context, databaseOverride = inMemoryDb)
+            container.categoryTagRepository.ensureDefaultCategoriesSeeded()
+            val expenseCategory = container.ledgerRepository
+                .observeActiveCategories(CategoryType.EXPENSE)
+                .first()
+                .first()
+            val incomeCategory = container.ledgerRepository
+                .observeActiveCategories(CategoryType.INCOME)
+                .first()
+                .first()
+
+            val leapDay = LocalDate.of(2024, 2, 29)
+            val expenseId = container.ledgerRepository.recordTransaction(
+                QuickTransactionDraft(
+                    type = TransactionType.EXPENSE,
+                    amount = Money.ofCents(10_000L),
+                    occurredAtEpochMillis = 1_709_164_800_000L,
+                    localDateEpochDay = leapDay.toEpochDay(),
+                    categoryId = expenseCategory.id,
+                    note = "闰日采购",
+                ),
+            )
+            container.ledgerRepository.recordRefund(
+                RefundDraft(
+                    originalTransactionId = expenseId,
+                    amount = Money.ofCents(2_500L),
+                    occurredAtEpochMillis = 1_709_168_400_000L,
+                    localDateEpochDay = leapDay.toEpochDay(),
+                    note = "部分退款",
+                ),
+            )
+            container.ledgerRepository.recordTransaction(
+                QuickTransactionDraft(
+                    type = TransactionType.INCOME,
+                    amount = Money.ofCents(50_000L),
+                    occurredAtEpochMillis = 1_709_172_000_000L,
+                    localDateEpochDay = leapDay.toEpochDay(),
+                    categoryId = incomeCategory.id,
+                    note = "项目结算",
+                ),
+            )
+
+            val feb2024 = StatsPeriodEngine.monthOf(year = 2024, month = 2)
+            val snapshot = container.statsRepository.observePeriodSnapshot(feb2024).first()
+            assertEquals(29, snapshot.buckets.size)
+            assertEquals(Money.ofCents(50_000L), snapshot.summary.totalIncome)
+            assertEquals(Money.ofCents(7_500L), snapshot.summary.totalExpense)
+            assertEquals(Money.ofCents(42_500L), snapshot.summary.netBalance)
+            assertEquals(3, snapshot.summary.transactionCount)
+
+            val bounds = container.statsRepository.getActiveDateBounds()
+            assertEquals(leapDay, bounds.minDate)
+            assertEquals(leapDay, bounds.maxDate)
         } finally {
             inMemoryDb.close()
         }

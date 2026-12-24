@@ -1,0 +1,144 @@
+package com.nullcost.feature.stats
+
+import com.nullcost.core.database.NullCostDatabase
+import com.nullcost.core.database.dao.CategorySummaryRow
+import com.nullcost.core.database.dao.DailySummaryRow
+import com.nullcost.core.database.dao.DateRangeRow
+import com.nullcost.core.database.dao.PeriodSummaryRow
+import com.nullcost.core.database.mapper.toDomain
+import com.nullcost.core.model.Category
+import com.nullcost.core.model.DailySummary
+import com.nullcost.core.model.Money
+import com.nullcost.core.model.PeriodSummary
+import java.time.LocalDate
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+/**
+ * Room-backed reactive statistics repository exposing exact integer-cent period summaries,
+ * sub-period daily/monthly buckets, active historical date bounds, and category projections.
+ *
+ * Strictly delegates aggregation filtering to [com.nullcost.core.database.dao.TransactionSummaryDao],
+ * excluding soft-deleted records, `excludeFromStats` entries, transfers, debt repayments, and
+ * balance adjustments while offsetting refunds against expenses.
+ */
+class StatsRepository(
+    private val database: NullCostDatabase,
+) {
+    private val summaryDao = database.transactionSummaryDao()
+    private val categoryDao = database.categoryDao()
+
+    fun observePeriodSummary(period: StatsPeriod): Flow<PeriodSummary> =
+        summaryDao.observePeriodSummary(
+            startEpochDay = period.startEpochDay,
+            endEpochDay = period.endEpochDay,
+        ).map(PeriodSummaryRow::toPeriodSummary)
+
+    suspend fun getPeriodSummary(period: StatsPeriod): PeriodSummary =
+        summaryDao.getPeriodSummary(
+            startEpochDay = period.startEpochDay,
+            endEpochDay = period.endEpochDay,
+        ).toPeriodSummary()
+
+    fun observeDailySummaries(period: StatsPeriod): Flow<List<DailySummary>> =
+        summaryDao.observeDailySummaries(
+            startEpochDay = period.startEpochDay,
+            endEpochDay = period.endEpochDay,
+        ).map { rows -> rows.map(DailySummaryRow::toDailySummary) }
+
+    suspend fun getDailySummaries(period: StatsPeriod): List<DailySummary> =
+        summaryDao.getDailySummaries(
+            startEpochDay = period.startEpochDay,
+            endEpochDay = period.endEpochDay,
+        ).map(DailySummaryRow::toDailySummary)
+
+    fun observePeriodSnapshot(period: StatsPeriod): Flow<StatsPeriodSnapshot> =
+        combine(
+            observePeriodSummary(period),
+            observeDailySummaries(period),
+        ) { summary, dailySummaries ->
+            StatsPeriodSnapshot(
+                period = period,
+                summary = summary,
+                buckets = StatsBucketBuilder.buildBuckets(
+                    period = period,
+                    dailySummaries = dailySummaries,
+                ),
+                dailySummaries = dailySummaries,
+            )
+        }
+
+    suspend fun getPeriodSnapshot(period: StatsPeriod): StatsPeriodSnapshot {
+        val summary = getPeriodSummary(period)
+        val dailySummaries = getDailySummaries(period)
+        return StatsPeriodSnapshot(
+            period = period,
+            summary = summary,
+            buckets = StatsBucketBuilder.buildBuckets(
+                period = period,
+                dailySummaries = dailySummaries,
+            ),
+            dailySummaries = dailySummaries,
+        )
+    }
+
+    /**
+     * Observes the earliest and latest active transaction dates across the full ledger.
+     * Piggybacks on Room's `transactions` table invalidation tracker without requiring extra DAO queries.
+     */
+    fun observeActiveDateBounds(): Flow<StatsActiveDateBounds> =
+        summaryDao.observePeriodSummary(
+            startEpochDay = StatsPeriodEngine.MIN_DATE.toEpochDay(),
+            endEpochDay = StatsPeriodEngine.MAX_DATE.toEpochDay(),
+        ).map { getActiveDateBounds() }
+            .distinctUntilChanged()
+
+    suspend fun getActiveDateBounds(): StatsActiveDateBounds =
+        summaryDao.getActiveDateBounds().toActiveDateBounds()
+
+    fun observeCategoryExpenseSummaries(period: StatsPeriod): Flow<List<CategorySummaryRow>> =
+        summaryDao.observeCategoryExpenseSummaries(
+            startEpochDay = period.startEpochDay,
+            endEpochDay = period.endEpochDay,
+        )
+
+    fun observeCategoryIncomeSummaries(period: StatsPeriod): Flow<List<CategorySummaryRow>> =
+        summaryDao.observeCategoryIncomeSummaries(
+            startEpochDay = period.startEpochDay,
+            endEpochDay = period.endEpochDay,
+        )
+
+    suspend fun getAllCategories(): List<Category> =
+        categoryDao.getAll().map { it.toDomain() }
+}
+
+private fun PeriodSummaryRow.toPeriodSummary(): PeriodSummary {
+    val income = Money.ofCents(totalIncomeCents)
+    val expense = Money.ofCents(totalExpenseCents)
+    return PeriodSummary(
+        totalIncome = income,
+        totalExpense = expense,
+        netBalance = income - expense,
+        transactionCount = transactionCount,
+    )
+}
+
+private fun DailySummaryRow.toDailySummary(): DailySummary {
+    val income = Money.ofCents(totalIncomeCents)
+    val expense = Money.ofCents(totalExpenseCents)
+    return DailySummary(
+        localDateEpochDay = localDateEpochDay,
+        totalIncome = income,
+        totalExpense = expense,
+        netBalance = income - expense,
+        transactionCount = transactionCount,
+    )
+}
+
+private fun DateRangeRow.toActiveDateBounds(): StatsActiveDateBounds =
+    StatsActiveDateBounds(
+        minDate = minEpochDay?.let(LocalDate::ofEpochDay),
+        maxDate = maxEpochDay?.let(LocalDate::ofEpochDay),
+    )
