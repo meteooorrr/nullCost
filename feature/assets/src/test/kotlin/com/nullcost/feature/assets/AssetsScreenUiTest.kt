@@ -1,0 +1,387 @@
+package com.nullcost.feature.assets
+
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.test.core.app.ApplicationProvider
+import com.nullcost.core.database.NullCostDatabase
+import com.nullcost.core.database.NullCostDatabaseFactory
+import com.nullcost.core.model.AccountType
+import com.nullcost.core.model.Money
+import com.nullcost.core.ui.NullCostTheme
+import com.nullcost.core.ui.PRIVACY_EYE_TOGGLE_TAG
+import com.nullcost.core.ui.ProvidePrivacyMask
+import com.nullcost.core.ui.components.CONFIRM_ACTION_CONFIRM_TAG
+import com.nullcost.core.ui.components.CONFIRM_ACTION_DIALOG_TAG
+import com.nullcost.core.ui.components.CONFIRM_ACTION_DISMISS_TAG
+import com.nullcost.core.ui.components.EMPTY_STATE_ACTION_TAG
+import com.nullcost.core.ui.components.EMPTY_STATE_VIEW_TAG
+import com.nullcost.core.ui.rememberPrivacyMaskController
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class AssetsScreenUiTest {
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private lateinit var database: NullCostDatabase
+    private lateinit var repository: AssetsRepository
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = NullCostDatabaseFactory.createInMemory(context, allowMainThreadQueries = true)
+        repository = AssetsRepository(
+            database = database,
+            clock = { 1_700_000_000_000L },
+        )
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    private fun mountAssetsRoute() {
+        composeRule.setContent {
+            NullCostTheme {
+                val privacyController = rememberPrivacyMaskController()
+                ProvidePrivacyMask(controller = privacyController) {
+                    AssetsRoute(repository = repository)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun emptyStateOpensEditorAndCreatesGroupedAssetAndLiabilityAccounts() {
+        mountAssetsRoute()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(EMPTY_STATE_VIEW_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("暂无账户").assertIsDisplayed()
+
+        composeRule.onNodeWithTag(EMPTY_STATE_ACTION_TAG).performClick()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_DIALOG_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_NAME_INPUT_TAG).performScrollTo().performTextInput("招商银行")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_BALANCE_INPUT_TAG).performScrollTo().performTextInput("12500.50")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_SAVE_BUTTON_TAG).performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(ASSETS_ASSET_GROUP_HEADER_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("资产账户 · 1个").assertIsDisplayed()
+        composeRule.onNodeWithTag(ASSETS_ASSET_GROUP_TOTAL_TAG).assertTextEquals("¥12,500.50")
+
+        composeRule.onNodeWithTag(ASSETS_ADD_FAB_TAG).performClick()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_DIALOG_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(accountTypeChipTag(AccountType.CREDIT_CARD)).performScrollTo().performClick()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_NAME_INPUT_TAG).performScrollTo().performTextInput("招行信用卡")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_BALANCE_INPUT_TAG).performScrollTo().performTextInput("3200.00")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_CREDIT_LIMIT_INPUT_TAG).performScrollTo().performTextInput("20000")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_BILLING_DAY_INPUT_TAG).performScrollTo().performTextInput("5")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_DUE_DAY_INPUT_TAG).performScrollTo().performTextInput("25")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_SAVE_BUTTON_TAG).performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(ASSETS_LIABILITY_GROUP_HEADER_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(ASSETS_LIABILITY_GROUP_HEADER_TAG))
+        composeRule.onNodeWithText("负债账户 · 1个").assertIsDisplayed()
+        composeRule.onNodeWithTag(ASSETS_LIABILITY_GROUP_TOTAL_TAG).assertTextEquals("¥3,200.00")
+
+        val creditCard = runBlocking { database.accountDao().getAll().single { it.isLiability } }
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(assetAccountCardTag(creditCard.id)))
+        composeRule.onNodeWithTag(assetAccountBalanceTag(creditCard.id)).assertTextEquals("¥3,200.00")
+        composeRule.onNodeWithTag(assetAccountLimitTag(creditCard.id)).assertTextEquals("额度 ¥20,000.00")
+        composeRule.onNodeWithTag(assetAccountAvailableCreditTag(creditCard.id)).assertTextEquals("可用 ¥16,800.00")
+        composeRule.onNodeWithTag(assetAccountBillingDayTag(creditCard.id)).assertTextEquals("账单日 每月5日")
+        composeRule.onNodeWithTag(assetAccountDueDayTag(creditCard.id)).assertTextEquals("还款日 每月25日")
+    }
+
+    @Test
+    fun createLiabilityOverpaymentViaSignToggleStoresNegativeBalanceAndDisplaysOverpayment() {
+        mountAssetsRoute()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(EMPTY_STATE_VIEW_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag(ASSETS_ADD_FAB_TAG).performClick()
+        composeRule.onNodeWithTag(accountTypeChipTag(AccountType.CREDIT_CARD)).performScrollTo().performClick()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_NAME_INPUT_TAG).performScrollTo().performTextInput("溢缴信用卡")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_BALANCE_SIGN_NEGATIVE_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_BALANCE_INPUT_TAG).performScrollTo().performTextInput("200.50")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_SAVE_BUTTON_TAG).performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(ASSETS_LIABILITY_GROUP_HEADER_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        val saved = runBlocking { database.accountDao().getAll().single() }
+        assertEquals(-20_050L, saved.balanceCents)
+        composeRule.onNodeWithText("溢缴").assertIsDisplayed()
+        composeRule.onNodeWithTag(assetAccountBalanceTag(saved.id)).assertTextEquals("-¥200.50")
+
+        composeRule.onNodeWithTag(assetAccountEditButtonTag(saved.id)).performClick()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_READONLY_BALANCE_LABEL_TAG)
+            .performScrollTo()
+            .assertTextEquals("当前溢缴")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_READONLY_BALANCE_TAG)
+            .performScrollTo()
+            .assertTextEquals("-¥200.50")
+    }
+
+    @Test
+    fun editDialogLocksPolarityDisplaysReadOnlyBalanceAndPreservesAmount() {
+        val bankId = runBlocking {
+            repository.createAccount(
+                AccountCreateDraft(
+                    name = "工资卡",
+                    type = AccountType.BANK_CARD,
+                    initialBalance = Money.ofCents(987_654L),
+                    includeInNetWorth = true,
+                ),
+            )
+        }
+
+        mountAssetsRoute()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(assetAccountCardTag(bankId)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag(assetAccountEditButtonTag(bankId)).performClick()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_DIALOG_TAG).assertIsDisplayed()
+
+        assertTrue(
+            composeRule.onAllNodesWithTag(accountTypeChipTag(AccountType.CREDIT_CARD))
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_READONLY_BALANCE_TAG)
+            .performScrollTo()
+            .assertTextEquals("¥9,876.54")
+
+        composeRule.onNodeWithTag(accountTypeChipTag(AccountType.ALIPAY)).performScrollTo().performClick()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_NAME_INPUT_TAG).performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_NAME_INPUT_TAG).performTextInput("余额宝主卡")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_INCLUDE_NET_WORTH_SWITCH_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_SAVE_BUTTON_TAG).performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(ACCOUNT_EDITOR_DIALOG_TAG).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithText("余额宝主卡").assertIsDisplayed()
+        composeRule.onNodeWithText("不计入净资产").assertIsDisplayed()
+        composeRule.onNodeWithTag(assetAccountBalanceTag(bankId)).assertTextEquals("¥9,876.54")
+        assertEquals(987_654L, runBlocking { database.accountDao().getById(bankId)!!.balanceCents })
+    }
+
+    @Test
+    fun archiveRequiresConfirmationAndArchivedAccountCanBeExpandedAndRestoredEvenWhenEmpty() {
+        val wechatId = runBlocking {
+            repository.createAccount(
+                AccountCreateDraft(
+                    name = "微信零钱",
+                    type = AccountType.WECHAT,
+                    initialBalance = Money.ofCents(45_600L),
+                ),
+            )
+        }
+
+        mountAssetsRoute()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(assetAccountCardTag(wechatId)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag(assetAccountArchiveButtonTag(wechatId)).performClick()
+        composeRule.onNodeWithTag(CONFIRM_ACTION_DIALOG_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(CONFIRM_ACTION_DISMISS_TAG).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(CONFIRM_ACTION_DIALOG_TAG).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag(assetAccountCardTag(wechatId)).assertIsDisplayed()
+
+        composeRule.onNodeWithTag(assetAccountArchiveButtonTag(wechatId)).performClick()
+        composeRule.onNodeWithTag(CONFIRM_ACTION_CONFIRM_TAG).performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(EMPTY_STATE_VIEW_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Wait for transient archive snackbar to dismiss before interacting with bottom list items.
+        composeRule.mainClock.advanceTimeBy(5_000L)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(ASSETS_ARCHIVED_TOGGLE_TAG))
+        composeRule.onNodeWithText("已归档账户 (1)").assertIsDisplayed()
+        composeRule.onNodeWithTag(ASSETS_ARCHIVED_TOGGLE_TAG).performClick()
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(assetAccountRestoreButtonTag(wechatId)))
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG).performTouchInput { swipeUp() }
+        composeRule.onNodeWithTag(assetAccountRestoreButtonTag(wechatId)).performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(ASSETS_ASSET_GROUP_HEADER_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(assetAccountBalanceTag(wechatId)).assertTextEquals("¥456.00")
+    }
+
+    @Test
+    fun privacyEyeToggleMasksAllBalancesSubtotalsArchivedBalanceAndEditCreditLimit() {
+        val (bankId, cardId, archivedId) = seedPrivacyMaskAccounts()
+
+        mountAssetsRoute()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(assetAccountCardTag(bankId)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Toggle privacy eye ON
+        composeRule.onNodeWithTag(PRIVACY_EYE_TOGGLE_TAG).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("****").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Verify asset group subtotal & balance are masked
+        composeRule.onNodeWithTag(ASSETS_ASSET_GROUP_TOTAL_TAG).assertTextEquals("****")
+        composeRule.onNodeWithTag(assetAccountBalanceTag(bankId)).assertTextEquals("****")
+        assertTrue(composeRule.onAllNodesWithText("5,432.10", substring = true).fetchSemanticsNodes().isEmpty())
+
+        // Verify liability group subtotal, balance, credit limit, and available credit are masked
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(assetAccountCardTag(cardId)))
+        composeRule.onNodeWithTag(ASSETS_LIABILITY_GROUP_TOTAL_TAG).assertTextEquals("****")
+        composeRule.onNodeWithTag(assetAccountBalanceTag(cardId)).assertTextEquals("****")
+        composeRule.onNodeWithTag(assetAccountLimitTag(cardId)).assertTextEquals("额度 ****")
+        composeRule.onNodeWithTag(assetAccountAvailableCreditTag(cardId)).assertTextEquals("可用 ****")
+        assertTrue(composeRule.onAllNodesWithText("1,234.50", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("10,000.00", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("8,765.50", substring = true).fetchSemanticsNodes().isEmpty())
+
+        // Verify archived account balance is masked when expanded under privacy mode
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(ASSETS_ARCHIVED_TOGGLE_TAG))
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG).performTouchInput { swipeUp() }
+        composeRule.onNodeWithTag(ASSETS_ARCHIVED_TOGGLE_TAG).performClick()
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(assetAccountBalanceTag(archivedId)))
+        composeRule.onNodeWithTag(assetAccountBalanceTag(archivedId)).assertTextEquals("****")
+        assertTrue(composeRule.onAllNodesWithText("789.00", substring = true).fetchSemanticsNodes().isEmpty())
+
+        // Verify edit dialog masks BOTH read-only balance AND saved creditLimit without plaintext leak
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(assetAccountEditButtonTag(cardId)))
+        composeRule.onNodeWithTag(assetAccountEditButtonTag(cardId)).performClick()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_READONLY_BALANCE_TAG)
+            .performScrollTo()
+            .assertTextEquals("****")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_CREDIT_LIMIT_MASKED_TAG)
+            .performScrollTo()
+            .assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag(ACCOUNT_EDITOR_CREDIT_LIMIT_INPUT_TAG).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("10000.00", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("10,000.00", substring = true).fetchSemanticsNodes().isEmpty())
+
+        // Saving metadata under privacy mode preserves creditLimit intact
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_NOTE_INPUT_TAG).performScrollTo().performTextInput("隐私备注")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_SAVE_BUTTON_TAG).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(ACCOUNT_EDITOR_DIALOG_TAG).fetchSemanticsNodes().isEmpty()
+        }
+        assertEquals(1_000_000L, runBlocking { database.accountDao().getById(cardId)!!.creditLimitCents })
+
+        // Toggle privacy eye OFF -> exact formatted amounts reappear
+        composeRule.onNodeWithTag(PRIVACY_EYE_TOGGLE_TAG).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("****").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag(assetAccountBalanceTag(cardId)).assertTextEquals("¥1,234.50")
+        composeRule.onNodeWithTag(assetAccountLimitTag(cardId)).assertTextEquals("额度 ¥10,000.00")
+        composeRule.onNodeWithTag(assetAccountAvailableCreditTag(cardId)).assertTextEquals("可用 ¥8,765.50")
+    }
+
+    private fun seedPrivacyMaskAccounts(): Triple<Long, Long, Long> = runBlocking {
+        val bankId = repository.createAccount(
+            AccountCreateDraft(
+                name = "储蓄卡",
+                type = AccountType.BANK_CARD,
+                initialBalance = Money.ofCents(543_210L),
+            ),
+        )
+        val cardId = repository.createAccount(
+            AccountCreateDraft(
+                name = "花呗账户",
+                type = AccountType.HUABEI,
+                initialBalance = Money.ofCents(123_450L),
+                creditLimit = Money.ofCents(1_000_000L),
+                billingDay = 1,
+                dueDay = 9,
+            ),
+        )
+        val archivedId = repository.createAccount(
+            AccountCreateDraft(
+                name = "旧现金盒",
+                type = AccountType.CASH,
+                initialBalance = Money.ofCents(78_900L),
+            ),
+        )
+        repository.archiveAccount(archivedId)
+        Triple(bankId, cardId, archivedId)
+    }
+
+    @Test
+    fun createDialogShowsFieldValidationErrorsForInvalidLiabilityInputs() {
+        mountAssetsRoute()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(EMPTY_STATE_VIEW_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag(ASSETS_ADD_FAB_TAG).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(ACCOUNT_EDITOR_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(accountTypeChipTag(AccountType.OTHER_LIABILITY)).performScrollTo().performClick()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_BALANCE_INPUT_TAG).performScrollTo().performTextInput("12.345")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_CREDIT_LIMIT_INPUT_TAG).performScrollTo().performTextInput("-100")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_BILLING_DAY_INPUT_TAG).performScrollTo().performTextInput("0")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_DUE_DAY_INPUT_TAG).performScrollTo().performTextInput("32")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_SAVE_BUTTON_TAG).performClick()
+
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_DIALOG_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText("请输入账户名称").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("请输入有效金额（最多两位小数）").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("信用额度不能为负数").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("账单日需为 1-31 的整数").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("还款日需为 1-31 的整数").performScrollTo().assertIsDisplayed()
+        assertTrue(runBlocking { database.accountDao().getAll().isEmpty() })
+    }
+}

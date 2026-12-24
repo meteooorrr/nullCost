@@ -28,6 +28,7 @@ import com.nullcost.core.ui.NullCostTheme
 import com.nullcost.core.ui.ProvidePrivacyMask
 import com.nullcost.core.ui.rememberPrivacyMaskController
 import com.nullcost.feature.assets.ASSETS_ROUTE
+import com.nullcost.feature.assets.AssetsRepository
 import com.nullcost.feature.assets.AssetsRoute
 import com.nullcost.feature.ledger.LEDGER_ROUTE
 import com.nullcost.feature.ledger.LedgerRepository
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
                 ProvidePrivacyMask(controller = privacyController) {
                     NullCostAppShell(
                         ledgerRepository = container.ledgerRepository,
+                        assetsRepository = container.assetsRepository,
                         categoryTagRepository = container.categoryTagRepository,
                     )
                 }
@@ -70,6 +72,7 @@ private enum class TopDestination(
 @Composable
 fun NullCostAppShell(
     ledgerRepository: LedgerRepository? = null,
+    assetsRepository: AssetsRepository? = null,
     categoryTagRepository: CategoryTagRepository? = null,
 ) {
     val navController = rememberNavController()
@@ -111,7 +114,7 @@ fun NullCostAppShell(
         ) {
             composable(LEDGER_ROUTE) { LedgerRoute(repository = ledgerRepository) }
             composable(STATS_ROUTE) { StatsRoute() }
-            composable(ASSETS_ROUTE) { AssetsRoute() }
+            composable(ASSETS_ROUTE) { AssetsRoute(repository = assetsRepository) }
             composable(SETTINGS_ROUTE) { SettingsRoute(repository = categoryTagRepository) }
         }
     }
