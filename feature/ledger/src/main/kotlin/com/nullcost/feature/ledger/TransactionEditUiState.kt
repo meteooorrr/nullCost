@@ -35,6 +35,7 @@ data class TransactionEditUiState(
     val selectedHour: Int = 0,
     val selectedMinute: Int = 0,
     val todayEpochDay: Long = selectedDateEpochDay,
+    val excludeFromStats: Boolean = false,
     val note: String = "",
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
@@ -117,6 +118,7 @@ internal data class LocalEditDraftState(
     val selectedDateEpochDay: Long = LocalDate.now().toEpochDay(),
     val selectedHour: Int = 0,
     val selectedMinute: Int = 0,
+    val excludeFromStats: Boolean = false,
     val note: String = "",
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
@@ -148,6 +150,7 @@ internal fun Transaction.toLocalEditDraftState(zoneId: ZoneId): LocalEditDraftSt
         selectedDateEpochDay = localDateEpochDay,
         selectedHour = zoned.hour,
         selectedMinute = zoned.minute,
+        excludeFromStats = excludeFromStats,
         note = note,
         isSaving = false,
         errorMessage = null,
@@ -209,6 +212,7 @@ internal fun buildTransactionEditUiState(
         selectedHour = draft.selectedHour,
         selectedMinute = draft.selectedMinute,
         todayEpochDay = todayEpochDay,
+        excludeFromStats = draft.excludeFromStats,
         note = draft.note,
         isSaving = draft.isSaving,
         errorMessage = draft.errorMessage,
@@ -280,6 +284,7 @@ private fun buildRefundEditDraft(
         state.selectableAccounts.firstOrNull { it.id == id }
     }
     val formatted = amount.formatYuan(currencySymbol = "¥", withGrouping = true)
+    val excludedSuffix = if (draft.excludeFromStats) "（不计入收支）" else ""
     return DraftValidationResult(
         txDraft = QuickTransactionDraft(
             type = TransactionType.REFUND,
@@ -291,8 +296,9 @@ private fun buildRefundEditDraft(
             targetAccountId = null,
             note = draft.note,
             tagIds = tagIds,
+            excludeFromStats = draft.excludeFromStats,
         ),
-        successMessage = "已更新退款：$formatted",
+        successMessage = "已更新退款：$formatted$excludedSuffix",
     )
 }
 
@@ -322,6 +328,7 @@ private fun buildStandardEditDraft(
         ?: return DraftValidationResult(errorMessage = "请选择分类")
     val linkedAccount = state.selectableAccounts.firstOrNull { it.id == draft.selectedAccountId }
     val formatted = amount.formatYuan(currencySymbol = "¥", withGrouping = true)
+    val excludedSuffix = if (draft.excludeFromStats) "（不计入收支）" else ""
     return DraftValidationResult(
         txDraft = QuickTransactionDraft(
             type = draft.selectedManualType.transactionType,
@@ -333,8 +340,9 @@ private fun buildStandardEditDraft(
             targetAccountId = null,
             note = draft.note,
             tagIds = tagIds,
+            excludeFromStats = draft.excludeFromStats,
         ),
-        successMessage = "已更新${draft.selectedManualType.shortLabel}：${category.name} $formatted",
+        successMessage = "已更新${draft.selectedManualType.shortLabel}：${category.name} $formatted$excludedSuffix",
     )
 }
 

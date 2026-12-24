@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Close
@@ -77,6 +78,7 @@ const val QUICK_ENTRY_TAP_TO_SAVE_CHIP_TAG: String = "quick_entry_tap_to_save_ch
 const val QUICK_ENTRY_DATE_CHIP_TAG: String = "quick_entry_date_chip"
 const val QUICK_ENTRY_TIME_CHIP_TAG: String = "quick_entry_time_chip"
 const val QUICK_ENTRY_ACCOUNT_CHIP_TAG: String = "quick_entry_account_chip"
+const val QUICK_ENTRY_EXCLUDE_STATS_CHIP_TAG: String = "quick_entry_exclude_stats_chip"
 const val QUICK_ENTRY_NOTE_INPUT_TAG: String = "quick_entry_note_input"
 const val QUICK_ENTRY_SUBMIT_BUTTON_TAG: String = "quick_entry_submit_button"
 const val QUICK_ENTRY_ERROR_TEXT_TAG: String = "quick_entry_error_text"
@@ -111,6 +113,7 @@ fun QuickEntryScreen(
     onSwapTransferAccounts: () -> Unit,
     onDateSelected: (Long) -> Unit,
     onTimeSelected: (Int, Int) -> Unit,
+    onToggleExcludeFromStats: (Boolean) -> Unit,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
     onNavigateBack: (() -> Unit)? = null,
@@ -145,6 +148,7 @@ fun QuickEntryScreen(
             onDateClick = { showDatePicker = true },
             onTimeClick = { showTimePicker = true },
             onAccountClick = { accountPickerMode = AccountPickerMode.SINGLE },
+            onToggleExcludeFromStats = onToggleExcludeFromStats,
             onToggleTag = onToggleTag,
             onNoteChange = onNoteChange,
             onSubmit = onSubmit,
@@ -220,6 +224,7 @@ private fun QuickEntryBodyContent(
     onDateClick: () -> Unit,
     onTimeClick: () -> Unit,
     onAccountClick: () -> Unit,
+    onToggleExcludeFromStats: (Boolean) -> Unit,
     onToggleTag: (Long) -> Unit,
     onNoteChange: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -275,6 +280,7 @@ private fun QuickEntryBodyContent(
                     onDateClick = onDateClick,
                     onTimeClick = onTimeClick,
                     onAccountClick = onAccountClick,
+                    onToggleExcludeFromStats = onToggleExcludeFromStats,
                 )
                 if (uiState.activeTags.isNotEmpty()) {
                     OptionalTagsRow(
@@ -673,6 +679,7 @@ private fun MetadataChipsRow(
     onDateClick: () -> Unit,
     onTimeClick: () -> Unit,
     onAccountClick: () -> Unit,
+    onToggleExcludeFromStats: (Boolean) -> Unit,
 ) {
     val spacing = NullCostTheme.spacing
     Row(
@@ -722,6 +729,20 @@ private fun MetadataChipsRow(
                     )
                 },
                 modifier = Modifier.testTag(QUICK_ENTRY_ACCOUNT_CHIP_TAG),
+            )
+
+            FilterChip(
+                selected = uiState.excludeFromStats,
+                onClick = { onToggleExcludeFromStats(!uiState.excludeFromStats) },
+                label = { Text(text = "报销/不计收支") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ReceiptLong,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                modifier = Modifier.testTag(QUICK_ENTRY_EXCLUDE_STATS_CHIP_TAG),
             )
         }
     }
@@ -864,12 +885,31 @@ private fun RecentTransactionRow(item: RecentTransactionItem) {
         )
         Spacer(modifier = Modifier.width(spacing.md))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (item.excludeFromStats) {
+                    Surface(
+                        shape = MaterialTheme.shapes.extraSmall,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Text(
+                            text = "报销/不计收支",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
             Text(
                 text = subtitleParts.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,

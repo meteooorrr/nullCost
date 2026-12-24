@@ -335,4 +335,33 @@ class QuickEntryViewModelTest {
         assertEquals(9, customZoned.hour)
         assertEquals(15, customZoned.minute)
     }
+
+    @Test
+    fun excludeFromStatsTogglePersistsResetsAfterSubmitAndClearsOnTransferSwitch() = runBlocking {
+        awaitState { it.expenseCategories.isNotEmpty() }
+
+        viewModel.onToggleExcludeFromStats(true)
+        awaitState { it.excludeFromStats }
+
+        viewModel.onAmountInputChange("188.00")
+        viewModel.onCategoryTapped(foodCategoryId)
+
+        val savedState = awaitState { it.recentTransactions.size == 1 && !it.excludeFromStats }
+        assertTrue(savedState.statusMessage?.contains("不计入收支") == true)
+        assertTrue(savedState.recentTransactions.single().excludeFromStats)
+
+        val stored = repository.observeRecentTransactions().first().single()
+        assertTrue(stored.excludeFromStats)
+        val today = LocalDate.of(2026, 12, 24).toEpochDay()
+        val sqlSummary = database.transactionSummaryDao().getPeriodSummary(today, today)
+        assertEquals(0L, sqlSummary.totalExpenseCents)
+        assertEquals(0, sqlSummary.transactionCount)
+
+        // Switching to TRANSFER clears excludeFromStats
+        viewModel.onToggleExcludeFromStats(true)
+        awaitState { it.excludeFromStats }
+        viewModel.selectType(QuickEntryType.TRANSFER)
+        val transferState = awaitState { it.selectedType == QuickEntryType.TRANSFER }
+        assertFalse(transferState.excludeFromStats)
+    }
 }

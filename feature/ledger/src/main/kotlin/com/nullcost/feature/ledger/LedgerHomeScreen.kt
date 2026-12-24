@@ -84,6 +84,16 @@ fun LedgerHomeScreen(
     onTransactionClick: (Long) -> Unit,
     onDismissDetail: () -> Unit,
     onEditTransaction: (Long) -> Unit,
+    onOpenRefundDialog: (Long) -> Unit,
+    onDismissRefundDialog: () -> Unit,
+    onRefundAmountChange: (String) -> Unit,
+    onSelectFullRefund: () -> Unit,
+    onRefundAccountSelected: (Long?) -> Unit,
+    onRefundDateSelected: (Long) -> Unit,
+    onRefundTimeSelected: (Int, Int) -> Unit,
+    onRefundExcludeFromStatsChanged: (Boolean) -> Unit,
+    onRefundNoteChange: (String) -> Unit,
+    onSubmitRefund: () -> Unit,
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -138,14 +148,33 @@ fun LedgerHomeScreen(
         )
     }
 
-    uiState.inspectedTransaction?.let { inspected ->
-        TransactionDetailDialog(
-            item = inspected,
-            onEdit = {
-                onDismissDetail()
-                onEditTransaction(inspected.transaction.id)
-            },
-            onDismiss = onDismissDetail,
+    if (uiState.refundDialog == null) {
+        uiState.inspectedTransaction?.let { inspected ->
+            TransactionDetailDialog(
+                item = inspected,
+                refundContext = uiState.inspectedRefundContext,
+                onEdit = {
+                    onDismissDetail()
+                    onEditTransaction(inspected.transaction.id)
+                },
+                onRegisterRefund = { onOpenRefundDialog(inspected.transaction.id) },
+                onDismiss = onDismissDetail,
+            )
+        }
+    }
+
+    uiState.refundDialog?.let { refundState ->
+        RefundEntryDialog(
+            state = refundState,
+            onAmountChange = onRefundAmountChange,
+            onSelectFullRefund = onSelectFullRefund,
+            onAccountSelected = onRefundAccountSelected,
+            onDateSelected = onRefundDateSelected,
+            onTimeSelected = onRefundTimeSelected,
+            onExcludeFromStatsChanged = onRefundExcludeFromStatsChanged,
+            onNoteChange = onRefundNoteChange,
+            onConfirm = onSubmitRefund,
+            onDismiss = onDismissRefundDialog,
         )
     }
 }

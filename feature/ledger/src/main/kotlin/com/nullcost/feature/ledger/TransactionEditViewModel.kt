@@ -97,6 +97,7 @@ class TransactionEditViewModel(
                     } else {
                         state.sourceAccountId
                     },
+                    excludeFromStats = if (type.usesCategoryGrid) state.excludeFromStats else false,
                     errorMessage = null,
                 )
             }
@@ -122,6 +123,10 @@ class TransactionEditViewModel(
 
     fun onNoteChange(note: String) {
         draftState.update { it.copy(note = note, errorMessage = null) }
+    }
+
+    fun onToggleExcludeFromStats(exclude: Boolean) {
+        draftState.update { it.copy(excludeFromStats = exclude, errorMessage = null) }
     }
 
     fun onToggleTag(tagId: Long) {

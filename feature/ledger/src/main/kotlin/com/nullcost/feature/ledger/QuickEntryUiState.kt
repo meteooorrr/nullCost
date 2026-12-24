@@ -46,6 +46,7 @@ data class RecentTransactionItem(
     val note: String,
     val tagNames: List<String>,
     val timeLabel: String,
+    val excludeFromStats: Boolean = false,
 )
 
 /**
@@ -69,6 +70,7 @@ data class QuickEntryUiState(
     val selectedHour: Int = 0,
     val selectedMinute: Int = 0,
     val todayEpochDay: Long = selectedDateEpochDay,
+    val excludeFromStats: Boolean = false,
     val note: String = "",
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null,
@@ -132,6 +134,7 @@ internal data class LocalQuickEntryDraftState(
     val selectedHour: Int,
     val selectedMinute: Int,
     val hasCustomDateTime: Boolean = false,
+    val excludeFromStats: Boolean = false,
     val note: String = "",
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null,
@@ -209,6 +212,7 @@ private fun validateStandardQuickDraft(
         ?: return DraftValidationResult(errorMessage = "请选择分类")
     val linkedAccount = state.activeAccounts.firstOrNull { it.id == draft.selectedAccountId }
     val accountSuffix = linkedAccount?.let { "（${it.name}）" }.orEmpty()
+    val excludedSuffix = if (draft.excludeFromStats) "（不计入收支）" else ""
     val formattedAmount = amount.formatYuan(currencySymbol = "¥", withGrouping = true)
 
     return DraftValidationResult(
@@ -222,8 +226,10 @@ private fun validateStandardQuickDraft(
             targetAccountId = null,
             note = draft.note,
             tagIds = tagIds,
+            excludeFromStats = draft.excludeFromStats,
         ),
-        successMessage = "已记${draft.selectedType.shortLabel}：${category.name} $formattedAmount$accountSuffix",
+        successMessage = "已记${draft.selectedType.shortLabel}：${category.name} " +
+            "$formattedAmount$accountSuffix$excludedSuffix",
     )
 }
 
@@ -309,6 +315,7 @@ internal fun buildQuickEntryUiState(
         selectedHour = draft.selectedHour,
         selectedMinute = draft.selectedMinute,
         todayEpochDay = todayEpochDay,
+        excludeFromStats = draft.excludeFromStats,
         note = draft.note,
         isSubmitting = draft.isSubmitting,
         errorMessage = draft.errorMessage,
@@ -336,6 +343,7 @@ private fun Transaction.toRecentItem(
         note = note,
         tagNames = tagIds.mapNotNull { tagsById[it]?.name },
         timeLabel = formatRecentTimeLabel(todayEpochDay = todayEpochDay, zoneId = zoneId),
+        excludeFromStats = excludeFromStats,
     )
 }
 
@@ -358,7 +366,11 @@ private fun resolveRecentPresentation(
     )
     TransactionType.TRANSFER -> RecentPresentation("转账", "refund", DEFAULT_TRANSFER_COLOR_ARGB)
     TransactionType.DEBT_REPAYMENT -> RecentPresentation("还信用卡/花呗", "reimbursement", DEFAULT_REPAYMENT_COLOR_ARGB)
-    TransactionType.REFUND -> RecentPresentation("退款", "refund", DEFAULT_TRANSFER_COLOR_ARGB)
+    TransactionType.REFUND -> RecentPresentation(
+        title = category?.let { "退款 · ${it.name}" } ?: "退款",
+        iconKey = category?.iconKey ?: "refund",
+        colorArgb = category?.colorArgb ?: DEFAULT_REPAYMENT_COLOR_ARGB,
+    )
     TransactionType.BALANCE_ADJUSTMENT -> RecentPresentation("余额校准", "other", DEFAULT_TRANSFER_COLOR_ARGB)
 }
 

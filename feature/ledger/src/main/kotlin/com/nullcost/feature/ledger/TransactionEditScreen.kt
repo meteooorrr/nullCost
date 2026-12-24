@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Info
@@ -69,6 +70,7 @@ const val EDIT_TX_AMOUNT_MASKED_TAG: String = "edit_tx_amount_masked"
 const val EDIT_TX_DATE_CHIP_TAG: String = "edit_tx_date_chip"
 const val EDIT_TX_TIME_CHIP_TAG: String = "edit_tx_time_chip"
 const val EDIT_TX_ACCOUNT_CHIP_TAG: String = "edit_tx_account_chip"
+const val EDIT_TX_EXCLUDE_STATS_CHIP_TAG: String = "edit_tx_exclude_stats_chip"
 const val EDIT_TX_NOTE_INPUT_TAG: String = "edit_tx_note_input"
 const val EDIT_TX_SAVE_BUTTON_TAG: String = "edit_tx_save_button"
 const val EDIT_TX_ERROR_TEXT_TAG: String = "edit_tx_error_text"
@@ -102,6 +104,7 @@ fun TransactionEditScreen(
     onSwapTransferAccounts: () -> Unit,
     onDateSelected: (Long) -> Unit,
     onTimeSelected: (Int, Int) -> Unit,
+    onToggleExcludeFromStats: (Boolean) -> Unit,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -148,6 +151,7 @@ fun TransactionEditScreen(
                 onDateClick = { showDatePicker = true },
                 onTimeClick = { showTimePicker = true },
                 onAccountClick = { accountPickerMode = EditAccountPickerMode.SINGLE },
+                onToggleExcludeFromStats = onToggleExcludeFromStats,
                 onToggleTag = onToggleTag,
                 onNoteChange = onNoteChange,
                 onSave = onSave,
@@ -215,6 +219,7 @@ private fun TransactionEditBody(
     onDateClick: () -> Unit,
     onTimeClick: () -> Unit,
     onAccountClick: () -> Unit,
+    onToggleExcludeFromStats: (Boolean) -> Unit,
     onToggleTag: (Long) -> Unit,
     onNoteChange: (String) -> Unit,
     onSave: () -> Unit,
@@ -272,6 +277,7 @@ private fun TransactionEditBody(
                     onDateClick = onDateClick,
                     onTimeClick = onTimeClick,
                     onAccountClick = onAccountClick,
+                    onToggleExcludeFromStats = onToggleExcludeFromStats,
                 )
                 if (uiState.selectableTags.isNotEmpty()) {
                     EditTagsRow(
@@ -547,6 +553,7 @@ private fun EditMetadataChipsRow(
     onDateClick: () -> Unit,
     onTimeClick: () -> Unit,
     onAccountClick: () -> Unit,
+    onToggleExcludeFromStats: (Boolean) -> Unit,
 ) {
     val spacing = NullCostTheme.spacing
     Row(
@@ -599,6 +606,21 @@ private fun EditMetadataChipsRow(
                     )
                 },
                 modifier = Modifier.testTag(EDIT_TX_ACCOUNT_CHIP_TAG),
+            )
+        }
+        if (uiState.usesCategoryGrid) {
+            FilterChip(
+                selected = uiState.excludeFromStats,
+                onClick = { onToggleExcludeFromStats(!uiState.excludeFromStats) },
+                label = { Text(text = "报销/不计收支") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ReceiptLong,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                modifier = Modifier.testTag(EDIT_TX_EXCLUDE_STATS_CHIP_TAG),
             )
         }
     }

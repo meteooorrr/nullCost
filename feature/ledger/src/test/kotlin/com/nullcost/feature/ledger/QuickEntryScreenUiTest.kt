@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -237,5 +238,48 @@ class QuickEntryScreenUiTest {
         assertEquals(0L, summary.totalIncomeCents)
         assertEquals(0L, summary.totalExpenseCents)
         assertEquals(0, summary.transactionCount)
+    }
+
+    @Test
+    fun excludeFromStatsChipSavesReimbursementResetsChipAndDoesNotInflateHomeSummary() {
+        launchQuickEntryFromLedgerHome()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(quickEntryCategoryTag(foodCategoryId))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+
+        // Scroll to metadata chips, enable "报销/不计收支", then enter amount & tap category to save
+        composeRule.onNodeWithTag(QUICK_ENTRY_LIST_TAG)
+            .performScrollToNode(hasTestTag(QUICK_ENTRY_EXCLUDE_STATS_CHIP_TAG))
+        composeRule.onNodeWithTag(QUICK_ENTRY_EXCLUDE_STATS_CHIP_TAG).performClick()
+
+        composeRule.onNodeWithTag(QUICK_ENTRY_LIST_TAG)
+            .performScrollToNode(hasTestTag(QUICK_ENTRY_AMOUNT_INPUT_TAG))
+        composeRule.onNodeWithTag(QUICK_ENTRY_AMOUNT_INPUT_TAG).performTextInput("188")
+        composeRule.onNodeWithTag(QUICK_ENTRY_LIST_TAG)
+            .performScrollToNode(hasTestTag(quickEntryCategoryTag(foodCategoryId)))
+        composeRule.onNodeWithTag(quickEntryCategoryTag(foodCategoryId)).performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            runBlocking { repository.observeRecentTransactions().first().size == 1 }
+        }
+
+        val saved = runBlocking { repository.observeRecentTransactions().first().single() }
+        assertTrue(saved.excludeFromStats)
+        assertEquals(Money.ofCents(18_800L), saved.amount)
+
+        // Return to Home: monthly summary stays ¥0.00 and excluded badge is visible
+        composeRule.onNodeWithTag(QUICK_ENTRY_BACK_BUTTON_TAG).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(LEDGER_MONTHLY_EXPENSE_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(LEDGER_MONTHLY_EXPENSE_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText("报销/不计收支").assertIsDisplayed()
+        val summary = runBlocking {
+            database.transactionSummaryDao().getPeriodSummary(Long.MIN_VALUE, Long.MAX_VALUE)
+        }
+        assertEquals(0L, summary.totalExpenseCents)
     }
 }

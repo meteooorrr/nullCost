@@ -66,3 +66,34 @@ object AmountInputFormatter {
         else -> "$current$digit"
     }
 }
+
+fun QuickEntryViewModel.onAmountDigit(digit: Char) {
+    updateDraft { state ->
+        state.copy(
+            amountInput = AmountInputFormatter.appendDigit(state.amountInput, digit),
+            errorMessage = null,
+        )
+    }
+}
+
+fun QuickEntryViewModel.onAmountDecimalPoint() {
+    updateDraft { state ->
+        state.copy(
+            amountInput = AmountInputFormatter.appendDecimalPoint(state.amountInput),
+            errorMessage = null,
+        )
+    }
+}
+
+fun QuickEntryViewModel.onAmountBackspace() {
+    updateDraft { state ->
+        state.copy(
+            amountInput = AmountInputFormatter.backspace(state.amountInput),
+            errorMessage = null,
+        )
+    }
+}
+
+fun QuickEntryViewModel.onAmountClear() {
+    updateDraft { it.copy(amountInput = "", errorMessage = null) }
+}

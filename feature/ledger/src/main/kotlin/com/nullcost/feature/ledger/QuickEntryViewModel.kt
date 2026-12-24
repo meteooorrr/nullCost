@@ -66,46 +66,20 @@ class QuickEntryViewModel(
                 state.copy(
                     selectedType = type,
                     selectedCategoryId = null,
+                    excludeFromStats = if (type.usesCategoryGrid) state.excludeFromStats else false,
                     errorMessage = null,
                 )
             }
         }
     }
 
+    internal fun updateDraft(transform: (LocalQuickEntryDraftState) -> LocalQuickEntryDraftState) {
+        draftState.update(transform)
+    }
+
     fun onAmountInputChange(raw: String) {
         val sanitized = AmountInputFormatter.sanitizeDirectInput(raw)
         draftState.update { it.copy(amountInput = sanitized, errorMessage = null) }
-    }
-
-    fun onAmountDigit(digit: Char) {
-        draftState.update { state ->
-            state.copy(
-                amountInput = AmountInputFormatter.appendDigit(state.amountInput, digit),
-                errorMessage = null,
-            )
-        }
-    }
-
-    fun onAmountDecimalPoint() {
-        draftState.update { state ->
-            state.copy(
-                amountInput = AmountInputFormatter.appendDecimalPoint(state.amountInput),
-                errorMessage = null,
-            )
-        }
-    }
-
-    fun onAmountBackspace() {
-        draftState.update { state ->
-            state.copy(
-                amountInput = AmountInputFormatter.backspace(state.amountInput),
-                errorMessage = null,
-            )
-        }
-    }
-
-    fun onAmountClear() {
-        draftState.update { it.copy(amountInput = "", errorMessage = null) }
     }
 
     /**
@@ -128,6 +102,10 @@ class QuickEntryViewModel(
 
     fun onNoteChange(note: String) {
         draftState.update { it.copy(note = note, errorMessage = null) }
+    }
+
+    fun onToggleExcludeFromStats(exclude: Boolean) {
+        draftState.update { it.copy(excludeFromStats = exclude, errorMessage = null) }
     }
 
     fun onToggleTag(tagId: Long) {
@@ -235,6 +213,7 @@ class QuickEntryViewModel(
                             selectedHour = refreshedNow.hour,
                             selectedMinute = refreshedNow.minute,
                             hasCustomDateTime = false,
+                            excludeFromStats = false,
                             note = "",
                             isSubmitting = false,
                             errorMessage = null,

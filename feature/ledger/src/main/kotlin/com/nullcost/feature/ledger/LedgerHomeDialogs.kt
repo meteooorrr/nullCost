@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +37,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nullcost.core.model.Money
+import com.nullcost.core.model.TransactionType
+import com.nullcost.core.ui.MoneyText
+import com.nullcost.core.ui.MoneyTone
 import com.nullcost.core.ui.NullCostTheme
 import com.nullcost.core.ui.TransactionAmountText
 import com.nullcost.core.ui.components.CategoryIconBadge
@@ -51,6 +56,11 @@ const val LEDGER_TRANSACTION_DETAIL_DIALOG_TAG: String = "ledger_transaction_det
 const val LEDGER_DETAIL_AMOUNT_TAG: String = "ledger_detail_amount"
 const val LEDGER_DETAIL_EDIT_BUTTON_TAG: String = "ledger_detail_edit_button"
 const val LEDGER_DETAIL_CLOSE_BUTTON_TAG: String = "ledger_detail_close_button"
+const val LEDGER_DETAIL_REFUND_BUTTON_TAG: String = "ledger_detail_refund_button"
+const val LEDGER_DETAIL_FULLY_REFUNDED_TAG: String = "ledger_detail_fully_refunded"
+const val LEDGER_DETAIL_REFUNDED_AMOUNT_TAG: String = "ledger_detail_refunded_amount"
+const val LEDGER_DETAIL_NET_EXPENSE_TAG: String = "ledger_detail_net_expense"
+const val LEDGER_DETAIL_ORIGINAL_EXPENSE_AMOUNT_TAG: String = "ledger_detail_original_expense_amount"
 
 fun ledgerMonthPickerOptionTag(month: Int): String = "ledger_month_picker_month_$month"
 
@@ -230,40 +240,16 @@ private fun MonthGridCell(
 @Composable
 internal fun TransactionDetailDialog(
     item: LedgerTransactionItem,
+    refundContext: InspectedTransactionRefundContext?,
     onEdit: () -> Unit,
+    onRegisterRefund: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val spacing = NullCostTheme.spacing
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag(LEDGER_TRANSACTION_DETAIL_DIALOG_TAG),
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                CategoryIconBadge(
-                    iconKey = item.iconKey,
-                    colorArgb = item.colorArgb,
-                    size = 40.dp,
-                    iconSize = 20.dp,
-                )
-                Spacer(modifier = Modifier.width(spacing.md))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = transactionTypeLabel(item.transaction.type),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        },
+        title = { TransactionDetailDialogHeader(item = item) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -289,15 +275,19 @@ internal fun TransactionDetailDialog(
                     value = item.transaction.note.ifBlank { "无" },
                 )
                 DetailInfoRow(label = "统计状态", value = item.statsStatusLabel)
+                DetailRefundContextRows(
+                    item = item,
+                    refundContext = refundContext,
+                )
             }
         },
         confirmButton = {
-            Button(
-                onClick = onEdit,
-                modifier = Modifier.testTag(LEDGER_DETAIL_EDIT_BUTTON_TAG),
-            ) {
-                Text(text = "编辑")
-            }
+            DetailConfirmActions(
+                item = item,
+                refundContext = refundContext,
+                onEdit = onEdit,
+                onRegisterRefund = onRegisterRefund,
+            )
         },
         dismissButton = {
             TextButton(
@@ -308,6 +298,166 @@ internal fun TransactionDetailDialog(
             }
         },
     )
+}
+
+@Composable
+private fun TransactionDetailDialogHeader(item: LedgerTransactionItem) {
+    val spacing = NullCostTheme.spacing
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        CategoryIconBadge(
+            iconKey = item.iconKey,
+            colorArgb = item.colorArgb,
+            size = 40.dp,
+            iconSize = 20.dp,
+        )
+        Spacer(modifier = Modifier.width(spacing.md))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = transactionTypeLabel(item.transaction.type),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailRefundContextRows(
+    item: LedgerTransactionItem,
+    refundContext: InspectedTransactionRefundContext?,
+) {
+    if (refundContext == null) return
+    val spacing = NullCostTheme.spacing
+    if (item.transaction.type == TransactionType.EXPENSE && refundContext.hasRefunds) {
+        HorizontalDivider(color = NullCostTheme.colors.subtleDivider)
+        DetailMoneyInfoRow(
+            label = "已退金额",
+            amount = refundContext.refundedAmount,
+            tone = MoneyTone.INCOME,
+            amountTag = LEDGER_DETAIL_REFUNDED_AMOUNT_TAG,
+        )
+        DetailMoneyInfoRow(
+            label = "净支出",
+            amount = refundContext.netExpenseAmount,
+            tone = MoneyTone.EXPENSE,
+            amountTag = LEDGER_DETAIL_NET_EXPENSE_TAG,
+        )
+        if (refundContext.isFullyRefunded) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Text(
+                    text = "已全额退款",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(horizontal = spacing.sm, vertical = spacing.xs)
+                        .testTag(LEDGER_DETAIL_FULLY_REFUNDED_TAG),
+                )
+            }
+        }
+    } else if (item.transaction.type == TransactionType.REFUND && refundContext.originalExpense != null) {
+        val original = refundContext.originalExpense
+        HorizontalDivider(color = NullCostTheme.colors.subtleDivider)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
+        ) {
+            Text(
+                text = "原支出记录",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(76.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "${original.title} · ${original.dateLabel}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.End,
+                )
+                MoneyText(
+                    money = original.amount,
+                    tone = MoneyTone.EXPENSE,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag(LEDGER_DETAIL_ORIGINAL_EXPENSE_AMOUNT_TAG),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailConfirmActions(
+    item: LedgerTransactionItem,
+    refundContext: InspectedTransactionRefundContext?,
+    onEdit: () -> Unit,
+    onRegisterRefund: (() -> Unit)?,
+) {
+    val spacing = NullCostTheme.spacing
+    val canRegisterRefund = item.transaction.type == TransactionType.EXPENSE &&
+        onRegisterRefund != null &&
+        refundContext != null &&
+        refundContext.remainingRefundableAmount.isPositive
+
+    Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+        if (canRegisterRefund) {
+            FilledTonalButton(
+                onClick = onRegisterRefund!!,
+                modifier = Modifier.testTag(LEDGER_DETAIL_REFUND_BUTTON_TAG),
+            ) {
+                Text(text = "登记退款")
+            }
+        }
+        Button(
+            onClick = onEdit,
+            modifier = Modifier.testTag(LEDGER_DETAIL_EDIT_BUTTON_TAG),
+        ) {
+            Text(text = "编辑")
+        }
+    }
+}
+
+@Composable
+private fun DetailMoneyInfoRow(
+    label: String,
+    amount: Money,
+    tone: MoneyTone,
+    amountTag: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(76.dp),
+        )
+        MoneyText(
+            money = amount,
+            tone = tone,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag(amountTag),
+        )
+    }
 }
 
 @Composable

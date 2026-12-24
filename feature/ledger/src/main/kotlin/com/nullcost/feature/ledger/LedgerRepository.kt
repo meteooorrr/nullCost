@@ -30,11 +30,41 @@ data class QuickTransactionDraft(
     val targetAccountId: Long? = null,
     val note: String = "",
     val tagIds: List<Long> = emptyList(),
+    val excludeFromStats: Boolean = false,
 )
 
 /**
+ * Input draft for registering a full or partial refund against an existing expense transaction.
+ */
+data class RefundDraft(
+    val originalTransactionId: Long,
+    val amount: Money,
+    val occurredAtEpochMillis: Long,
+    val localDateEpochDay: Long,
+    val accountId: Long? = null,
+    val note: String = "",
+    val tagIds: List<Long> = emptyList(),
+    val excludeFromStats: Boolean? = null,
+)
+
+/**
+ * Exact integer-cent refund summary computed for an expense transaction.
+ */
+data class ExpenseRefundSummary(
+    val originalTransactionId: Long,
+    val originalAmount: Money,
+    val refundedAmount: Money,
+    val remainingRefundableAmount: Money,
+    val netExpenseAmount: Money,
+    val refundCount: Int,
+) {
+    val isFullyRefunded: Boolean
+        get() = remainingRefundableAmount.isZero
+}
+
+/**
  * Repository for manual quick bookkeeping, daily-grouped ledger queries, transaction editing,
- * and atomic hybrid account balance linkage.
+ * refund offset registration, and atomic hybrid account balance linkage.
  */
 class LedgerRepository(
     private val database: NullCostDatabase,
@@ -44,6 +74,7 @@ class LedgerRepository(
     private val categoryDao = database.categoryDao()
     private val tagDao = database.tagDao()
     private val accountDao = database.accountDao()
+    private val validator = LedgerTransactionValidator(database)
 
     fun observeActiveCategories(type: CategoryType): Flow<List<Category>> =
         categoryDao.observeActiveByType(type).map { list -> list.map { it.toDomain() } }
@@ -92,6 +123,37 @@ class LedgerRepository(
     }
 
     /**
+     * Returns all active (non-deleted) refund transactions linked to [originalTransactionId],
+     * with their tags attached, ordered chronologically.
+     */
+    suspend fun getRefundsForTransaction(originalTransactionId: Long): List<Transaction> =
+        attachTags(transactionDao.getRefundsForTransaction(originalTransactionId))
+
+    /**
+     * Computes an exact integer-cent refund summary for an existing active expense transaction.
+     * Returns `null` if the transaction does not exist, is soft-deleted, or is not an expense.
+     */
+    suspend fun getExpenseRefundSummary(originalTransactionId: Long): ExpenseRefundSummary? {
+        val original = transactionDao.getById(originalTransactionId) ?: return null
+        if (original.deletedAtEpochMillis != null || original.type != TransactionType.EXPENSE) {
+            return null
+        }
+        val refunds = transactionDao.getRefundsForTransaction(original.id)
+        val refundedCents = refunds.fold(0L) { acc, entity -> Math.addExact(acc, entity.amountCents) }
+        val remainingCents = (original.amountCents - refundedCents).coerceAtLeast(0L)
+        val originalMoney = Money.ofCents(original.amountCents)
+        val refundedMoney = Money.ofCents(refundedCents)
+        return ExpenseRefundSummary(
+            originalTransactionId = original.id,
+            originalAmount = originalMoney,
+            refundedAmount = refundedMoney,
+            remainingRefundableAmount = Money.ofCents(remainingCents),
+            netExpenseAmount = originalMoney - refundedMoney,
+            refundCount = refunds.size,
+        )
+    }
+
+    /**
      * Atomically validates, persists, links tags, and applies exact integer-cent account balance
      * deltas for a manual quick-entry transaction.
      */
@@ -105,10 +167,11 @@ class LedgerRepository(
         val trimmedNote = draft.note.trim()
 
         return database.withTransaction {
-            validateDraft(draft = draft, existing = null)
-            validateTags(tagIds = distinctTagIds, allowedArchivedTagIds = emptySet())
+            validator.validateDraft(draft = draft, existing = null)
+            validator.validateTags(tagIds = distinctTagIds, allowedArchivedTagIds = emptySet())
 
             val now = clock()
+            val resolvedExclude = if (draft.type.affectsDailyStatsByDefault) draft.excludeFromStats else false
             val domainTx = Transaction(
                 id = 0L,
                 type = draft.type,
@@ -120,7 +183,53 @@ class LedgerRepository(
                 targetAccountId = draft.targetAccountId,
                 note = trimmedNote,
                 tagIds = distinctTagIds,
-                excludeFromStats = false,
+                excludeFromStats = resolvedExclude,
+                createdAtEpochMillis = now,
+                updatedAtEpochMillis = now,
+            )
+
+            val insertedId = transactionDao.insert(domainTx.toEntity())
+            if (distinctTagIds.isNotEmpty()) {
+                tagDao.replaceTransactionTags(transactionId = insertedId, tagIds = distinctTagIds)
+            }
+
+            applyNetBalanceDeltas(
+                oldTx = null,
+                newTx = domainTx.copy(id = insertedId),
+                now = now,
+            )
+            insertedId
+        }
+    }
+
+    /**
+     * Atomically validates and records a full or partial [TransactionType.REFUND] offsetting an
+     * existing active [TransactionType.EXPENSE], inheriting its category and default
+     * `excludeFromStats` flag, and syncing the linked account balance (asset +, liability -).
+     */
+    suspend fun recordRefund(draft: RefundDraft): Long {
+        val distinctTagIds = draft.tagIds.distinct()
+        val trimmedNote = draft.note.trim()
+
+        return database.withTransaction {
+            val context = validator.validateRefundDraft(draft)
+            validator.validateTags(tagIds = distinctTagIds, allowedArchivedTagIds = emptySet())
+
+            val now = clock()
+            val resolvedExclude = draft.excludeFromStats ?: context.original.excludeFromStats
+            val domainTx = Transaction(
+                id = 0L,
+                type = TransactionType.REFUND,
+                amount = draft.amount,
+                occurredAtEpochMillis = draft.occurredAtEpochMillis,
+                localDateEpochDay = draft.localDateEpochDay,
+                categoryId = context.original.categoryId,
+                accountId = draft.accountId,
+                targetAccountId = null,
+                note = trimmedNote,
+                tagIds = distinctTagIds,
+                excludeFromStats = resolvedExclude,
+                refundOfId = context.original.id,
                 createdAtEpochMillis = now,
                 updatedAtEpochMillis = now,
             )
@@ -141,7 +250,8 @@ class LedgerRepository(
 
     /**
      * Atomically updates an existing active transaction: reverts its prior account balance delta(s),
-     * updates fields & tags while preserving immutable/system metadata, and applies the new delta(s).
+     * updates fields & tags while preserving immutable/system metadata, enforces refund integrity
+     * guardrails, and applies the new delta(s).
      */
     suspend fun updateTransaction(
         transactionId: Long,
@@ -160,10 +270,11 @@ class LedgerRepository(
             val existingTagIds = tagDao.getTagIdsForTransaction(transactionId)
             val existingTx = existingEntity.toDomain(tagIds = existingTagIds)
 
-            validateDraft(draft = draft, existing = existingTx)
-            validateTags(tagIds = distinctTagIds, allowedArchivedTagIds = existingTagIds.toSet())
+            validator.validateDraft(draft = draft, existing = existingTx)
+            validator.validateTags(tagIds = distinctTagIds, allowedArchivedTagIds = existingTagIds.toSet())
 
             val now = clock()
+            val resolvedExclude = if (draft.type.affectsDailyStatsByDefault) draft.excludeFromStats else false
             val updatedTx = existingTx.copy(
                 type = draft.type,
                 amount = draft.amount,
@@ -174,10 +285,26 @@ class LedgerRepository(
                 targetAccountId = draft.targetAccountId,
                 note = trimmedNote,
                 tagIds = distinctTagIds,
+                excludeFromStats = resolvedExclude,
                 updatedAtEpochMillis = now,
             )
 
             transactionDao.update(updatedTx.toEntity())
+            if (existingTx.type == TransactionType.EXPENSE &&
+                existingTx.excludeFromStats != updatedTx.excludeFromStats
+            ) {
+                val linkedRefunds = transactionDao.getRefundsForTransaction(existingTx.id)
+                for (refundEntity in linkedRefunds) {
+                    if (refundEntity.excludeFromStats == existingTx.excludeFromStats) {
+                        transactionDao.update(
+                            refundEntity.copy(
+                                excludeFromStats = updatedTx.excludeFromStats,
+                                updatedAtEpochMillis = now,
+                            ),
+                        )
+                    }
+                }
+            }
             tagDao.replaceTransactionTags(transactionId = transactionId, tagIds = distinctTagIds)
             applyNetBalanceDeltas(oldTx = existingTx, newTx = updatedTx, now = now)
             updatedTx
@@ -193,116 +320,6 @@ class LedgerRepository(
             }
         }
         return entities.map { entity -> entity.toDomain(tagIds = tagMap[entity.id].orEmpty()) }
-    }
-
-    private suspend fun validateDraft(
-        draft: QuickTransactionDraft,
-        existing: Transaction?,
-    ) {
-        if (existing != null && existing.type !in SUPPORTED_MANUAL_TYPES) {
-            validateSpecialTransactionEdit(draft = draft, existing = existing)
-            return
-        }
-        require(draft.type in SUPPORTED_MANUAL_TYPES) {
-            "不支持的手动快捷记账类型: ${draft.type}"
-        }
-        require(draft.amount.isPositive) { "记账金额必须大于 0" }
-        val allowedArchivedAccounts = existing
-            ?.let { setOfNotNull(it.accountId, it.targetAccountId) }
-            .orEmpty()
-        when (draft.type) {
-            TransactionType.EXPENSE,
-            TransactionType.INCOME,
-            -> validateStandardEntry(
-                draft = draft,
-                allowedArchivedCategoryId = existing?.categoryId,
-                allowedArchivedAccountIds = allowedArchivedAccounts,
-            )
-            TransactionType.TRANSFER,
-            TransactionType.DEBT_REPAYMENT,
-            -> validateTransferEntry(
-                draft = draft,
-                allowedArchivedAccountIds = allowedArchivedAccounts,
-            )
-            TransactionType.REFUND,
-            TransactionType.BALANCE_ADJUSTMENT,
-            -> throw IllegalArgumentException("不支持的手动快捷记账类型: ${draft.type}")
-        }
-    }
-
-    private suspend fun validateSpecialTransactionEdit(
-        draft: QuickTransactionDraft,
-        existing: Transaction,
-    ) {
-        require(draft.type == existing.type) { "当前流水类型不支持更改" }
-        require(draft.targetAccountId == null) { "当前流水类型不能指定目标账户" }
-        when (existing.type) {
-            TransactionType.REFUND -> {
-                require(draft.amount.isPositive) { "退款金额必须大于 0" }
-                draft.categoryId?.let { categoryId ->
-                    val category = requireNotNull(categoryDao.getById(categoryId)) { "所选分类不存在" }
-                    require(category.type == CategoryType.EXPENSE) { "退款只能关联支出分类" }
-                    require(!category.archived || category.id == existing.categoryId) { "所选分类已停用" }
-                }
-                draft.accountId?.let { accountId ->
-                    val account = requireNotNull(accountDao.getById(accountId)) { "所选账户不存在" }
-                    require(!account.archived || account.id == existing.accountId) { "所选账户已归档" }
-                }
-            }
-            TransactionType.BALANCE_ADJUSTMENT -> {
-                require(draft.categoryId == null) { "余额校准不能选择收支分类" }
-                require(draft.amount == existing.amount) { "余额校准金额不支持修改" }
-                require(draft.accountId == existing.accountId) { "余额校准关联账户不支持修改" }
-                val accountId = requireNotNull(draft.accountId) { "余额校准必须关联账户" }
-                val account = requireNotNull(accountDao.getById(accountId)) { "所选账户不存在" }
-                require(!account.archived || account.id == existing.accountId) { "所选账户已归档" }
-            }
-            else -> throw IllegalArgumentException("不支持的流水类型: ${existing.type}")
-        }
-    }
-
-    private suspend fun validateStandardEntry(
-        draft: QuickTransactionDraft,
-        allowedArchivedCategoryId: Long?,
-        allowedArchivedAccountIds: Set<Long>,
-    ) {
-        val categoryId = requireNotNull(draft.categoryId) { "请选择分类" }
-        val category = requireNotNull(categoryDao.getById(categoryId)) { "所选分类不存在" }
-        val expectedType = if (draft.type == TransactionType.EXPENSE) CategoryType.EXPENSE else CategoryType.INCOME
-        require(category.type == expectedType) { "所选分类与记账类型不匹配" }
-        require(!category.archived || category.id == allowedArchivedCategoryId) { "所选分类已停用" }
-        require(draft.targetAccountId == null) { "日常收支不能指定目标账户" }
-
-        val accountId = draft.accountId ?: return
-        val account = requireNotNull(accountDao.getById(accountId)) { "所选账户不存在" }
-        require(!account.archived || account.id in allowedArchivedAccountIds) { "所选账户已归档" }
-    }
-
-    private suspend fun validateTransferEntry(
-        draft: QuickTransactionDraft,
-        allowedArchivedAccountIds: Set<Long>,
-    ) {
-        require(draft.categoryId == null) { "转账或还款不能选择收支分类" }
-        val sourceId = requireNotNull(draft.accountId) { "请选择转出账户" }
-        val targetId = requireNotNull(draft.targetAccountId) {
-            if (draft.type == TransactionType.DEBT_REPAYMENT) "请选择待还负债账户" else "请选择转入账户"
-        }
-        require(sourceId != targetId) { "转出账户与转入账户不能相同" }
-
-        val source = requireNotNull(accountDao.getById(sourceId)) { "转出账户不存在" }
-        val target = requireNotNull(accountDao.getById(targetId)) { "转入账户不存在" }
-        require(!source.archived || source.id in allowedArchivedAccountIds) { "所选账户已归档" }
-        require(!target.archived || target.id in allowedArchivedAccountIds) { "所选账户已归档" }
-    }
-
-    private suspend fun validateTags(
-        tagIds: List<Long>,
-        allowedArchivedTagIds: Set<Long>,
-    ) {
-        for (tagId in tagIds) {
-            val tag = requireNotNull(tagDao.getById(tagId)) { "所选标签不存在" }
-            require(!tag.archived || tag.id in allowedArchivedTagIds) { "所选标签已停用" }
-        }
     }
 
     private suspend fun applyNetBalanceDeltas(

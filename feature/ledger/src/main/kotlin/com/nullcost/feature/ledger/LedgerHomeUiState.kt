@@ -34,12 +34,77 @@ data class LedgerTransactionItem(
 
     val excludedBadgeText: String
         get() = when {
-            transaction.excludeFromStats -> "不计统计"
+            transaction.excludeFromStats -> "报销/不计收支"
             transaction.type == TransactionType.TRANSFER -> "内部转账"
             transaction.type == TransactionType.DEBT_REPAYMENT -> "信用还款"
             transaction.type == TransactionType.BALANCE_ADJUSTMENT -> "余额校准"
             else -> ""
         }
+}
+
+/**
+ * Concise reference to the original expense linked by a [TransactionType.REFUND] entry.
+ */
+data class OriginalExpenseRef(
+    val id: Long,
+    val title: String,
+    val amount: Money,
+    val dateLabel: String,
+)
+
+/**
+ * Refund context asynchronously resolved for the currently inspected transaction detail dialog.
+ */
+data class InspectedTransactionRefundContext(
+    val transactionId: Long,
+    val refundedAmount: Money = Money.ZERO,
+    val remainingRefundableAmount: Money = Money.ZERO,
+    val netExpenseAmount: Money = Money.ZERO,
+    val refundCount: Int = 0,
+    val originalExpense: OriginalExpenseRef? = null,
+) {
+    val hasRefunds: Boolean
+        get() = refundCount > 0 && refundedAmount.isPositive
+
+    val isFullyRefunded: Boolean
+        get() = remainingRefundableAmount.isZero
+}
+
+/**
+ * Immutable UI state for the refund registration dialog launched from an expense's detail view.
+ */
+data class RefundDialogUiState(
+    val originalExpense: Transaction,
+    val originalTitle: String,
+    val alreadyRefundedAmount: Money,
+    val remainingRefundableAmount: Money,
+    val amountInput: String,
+    val selectedAccountId: Long?,
+    val selectableAccounts: List<Account>,
+    val selectedDateEpochDay: Long,
+    val selectedHour: Int,
+    val selectedMinute: Int,
+    val todayEpochDay: Long,
+    val excludeFromStats: Boolean,
+    val note: String = "",
+    val isSubmitting: Boolean = false,
+    val errorMessage: String? = null,
+) {
+    val selectedAccount: Account?
+        get() = selectableAccounts.firstOrNull { it.id == selectedAccountId }
+
+    val dateDisplayLabel: String
+        get() {
+            val date = LocalDate.ofEpochDay(selectedDateEpochDay)
+            return when (selectedDateEpochDay) {
+                todayEpochDay -> "今天"
+                todayEpochDay - 1L -> "昨天"
+                else -> "%04d-%02d-%02d".format(date.year, date.monthValue, date.dayOfMonth)
+            }
+        }
+
+    val timeDisplayLabel: String
+        get() = "%02d:%02d".format(selectedHour, selectedMinute)
 }
 
 /**
@@ -66,6 +131,8 @@ data class LedgerHomeUiState(
     val totalTransactionCount: Int = 0,
     val dayGroups: List<LedgerDayGroup> = emptyList(),
     val inspectedTransaction: LedgerTransactionItem? = null,
+    val inspectedRefundContext: InspectedTransactionRefundContext? = null,
+    val refundDialog: RefundDialogUiState? = null,
     val statusMessage: String? = null,
 ) {
     val selectedMonthLabel: String
@@ -84,9 +151,42 @@ internal data class LedgerCatalogSnapshot(
     val allAccounts: List<Account>,
 )
 
+internal data class LocalRefundDialogState(
+    val originalExpense: Transaction,
+    val alreadyRefundedAmount: Money,
+    val remainingRefundableAmount: Money,
+    val amountInput: String,
+    val selectedAccountId: Long?,
+    val selectedDateEpochDay: Long,
+    val selectedHour: Int,
+    val selectedMinute: Int,
+    val hasCustomDateTime: Boolean = false,
+    val excludeFromStats: Boolean = false,
+    val note: String = "",
+    val isSubmitting: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+internal data class LocalInspectedRefundState(
+    val transactionId: Long,
+    val refundedAmount: Money = Money.ZERO,
+    val remainingRefundableAmount: Money = Money.ZERO,
+    val netExpenseAmount: Money = Money.ZERO,
+    val refundCount: Int = 0,
+    val originalExpense: Transaction? = null,
+)
+
 internal data class LocalLedgerHomeState(
     val inspectedTransactionId: Long? = null,
+    val inspectedRefundState: LocalInspectedRefundState? = null,
+    val refundDialog: LocalRefundDialogState? = null,
     val statusMessage: String? = null,
+)
+
+internal data class RefundSubmissionValidation(
+    val refundDraft: RefundDraft? = null,
+    val successMessage: String? = null,
+    val errorMessage: String? = null,
 )
 
 fun formatYearMonthLabel(yearMonth: YearMonth): String =
@@ -99,6 +199,85 @@ internal fun transactionTypeLabel(type: TransactionType): String = when (type) {
     TransactionType.DEBT_REPAYMENT -> "还信用卡/花呗"
     TransactionType.REFUND -> "退款"
     TransactionType.BALANCE_ADJUSTMENT -> "余额校准"
+}
+
+internal suspend fun loadInspectedRefundState(
+    repository: LedgerRepository,
+    transaction: Transaction,
+): LocalInspectedRefundState? = when (transaction.type) {
+    TransactionType.EXPENSE -> {
+        val refunds = repository.getRefundsForTransaction(transaction.id)
+        val refundedCents = refunds.fold(0L) { acc, tx -> Math.addExact(acc, tx.amount.cents) }
+        val remainingCents = (transaction.amount.cents - refundedCents).coerceAtLeast(0L)
+        val refundedMoney = Money.ofCents(refundedCents)
+        LocalInspectedRefundState(
+            transactionId = transaction.id,
+            refundedAmount = refundedMoney,
+            remainingRefundableAmount = Money.ofCents(remainingCents),
+            netExpenseAmount = transaction.amount - refundedMoney,
+            refundCount = refunds.size,
+        )
+    }
+    TransactionType.REFUND -> {
+        val original = transaction.refundOfId?.let { repository.getTransactionById(it) }
+        LocalInspectedRefundState(
+            transactionId = transaction.id,
+            originalExpense = original,
+        )
+    }
+    else -> null
+}
+
+internal fun validateAndBuildRefundDraft(
+    dialog: LocalRefundDialogState,
+    originalTitle: String,
+    nowMillis: Long,
+    zoneId: ZoneId,
+): RefundSubmissionValidation {
+    val amount = AmountInputFormatter.parsePositiveAmount(dialog.amountInput)
+        ?: return RefundSubmissionValidation(errorMessage = "请输入大于 0 的退款金额")
+    if (amount > dialog.remainingRefundableAmount) {
+        return RefundSubmissionValidation(errorMessage = "退款金额不能超过剩余可退金额")
+    }
+
+    val nowZoned = Instant.ofEpochMilli(nowMillis).atZone(zoneId)
+    val effectiveEpochDay = if (dialog.hasCustomDateTime) {
+        dialog.selectedDateEpochDay
+    } else {
+        nowZoned.toLocalDate().toEpochDay()
+    }
+    val occurredAt = if (dialog.hasCustomDateTime) {
+        LocalDate.ofEpochDay(dialog.selectedDateEpochDay)
+            .atTime(dialog.selectedHour, dialog.selectedMinute)
+            .atZone(zoneId)
+            .toInstant()
+            .toEpochMilli()
+    } else {
+        nowMillis
+    }
+
+    val remainingAfter = dialog.remainingRefundableAmount - amount
+    val formattedRefund = amount.formatYuan(currencySymbol = "¥", withGrouping = true)
+    val excludedSuffix = if (dialog.excludeFromStats) "（不计入收支）" else ""
+    val successMessage = if (remainingAfter.isZero) {
+        "已登记全额退款：$originalTitle $formattedRefund$excludedSuffix"
+    } else {
+        val formattedRemain = remainingAfter.formatYuan(currencySymbol = "¥", withGrouping = true)
+        "已登记退款：$originalTitle $formattedRefund（剩余可退 $formattedRemain）$excludedSuffix"
+    }
+
+    return RefundSubmissionValidation(
+        refundDraft = RefundDraft(
+            originalTransactionId = dialog.originalExpense.id,
+            amount = amount,
+            occurredAtEpochMillis = occurredAt,
+            localDateEpochDay = effectiveEpochDay,
+            accountId = dialog.selectedAccountId,
+            note = dialog.note,
+            excludeFromStats = dialog.excludeFromStats,
+        ),
+        successMessage = successMessage,
+    )
 }
 
 internal fun buildLedgerHomeUiState(
@@ -147,6 +326,14 @@ internal fun buildLedgerHomeUiState(
             .flatMap { it.items.asSequence() }
             .firstOrNull { it.transaction.id == targetId }
     }
+    val refundContext = localState.inspectedRefundState
+        ?.takeIf { it.transactionId == inspectedItem?.transaction?.id }
+        ?.toUiContext(categoriesById = categoriesById)
+    val refundDialogUi = localState.refundDialog?.toRefundDialogUiState(
+        categoriesById = categoriesById,
+        allAccounts = catalog.allAccounts,
+        todayEpochDay = todayEpochDay,
+    )
 
     return LedgerHomeUiState(
         selectedYearMonth = selectedYearMonth,
@@ -156,7 +343,60 @@ internal fun buildLedgerHomeUiState(
         totalTransactionCount = activeTransactions.size,
         dayGroups = dayGroups,
         inspectedTransaction = inspectedItem,
+        inspectedRefundContext = refundContext,
+        refundDialog = refundDialogUi,
         statusMessage = localState.statusMessage,
+    )
+}
+
+private fun LocalInspectedRefundState.toUiContext(
+    categoriesById: Map<Long, Category>,
+): InspectedTransactionRefundContext {
+    val originalRef = originalExpense?.let { orig ->
+        val date = LocalDate.ofEpochDay(orig.localDateEpochDay)
+        val title = orig.categoryId?.let { categoriesById[it]?.name } ?: "支出"
+        OriginalExpenseRef(
+            id = orig.id,
+            title = title,
+            amount = orig.amount,
+            dateLabel = "%04d-%02d-%02d".format(date.year, date.monthValue, date.dayOfMonth),
+        )
+    }
+    return InspectedTransactionRefundContext(
+        transactionId = transactionId,
+        refundedAmount = refundedAmount,
+        remainingRefundableAmount = remainingRefundableAmount,
+        netExpenseAmount = netExpenseAmount,
+        refundCount = refundCount,
+        originalExpense = originalRef,
+    )
+}
+
+private fun LocalRefundDialogState.toRefundDialogUiState(
+    categoriesById: Map<Long, Category>,
+    allAccounts: List<Account>,
+    todayEpochDay: Long,
+): RefundDialogUiState {
+    val originalTitle = originalExpense.categoryId?.let { categoriesById[it]?.name } ?: "支出"
+    val selectableAccounts = allAccounts.filter { account ->
+        !account.archived || account.id == originalExpense.accountId
+    }
+    return RefundDialogUiState(
+        originalExpense = originalExpense,
+        originalTitle = originalTitle,
+        alreadyRefundedAmount = alreadyRefundedAmount,
+        remainingRefundableAmount = remainingRefundableAmount,
+        amountInput = amountInput,
+        selectedAccountId = selectedAccountId,
+        selectableAccounts = selectableAccounts,
+        selectedDateEpochDay = selectedDateEpochDay,
+        selectedHour = selectedHour,
+        selectedMinute = selectedMinute,
+        todayEpochDay = todayEpochDay,
+        excludeFromStats = excludeFromStats,
+        note = note,
+        isSubmitting = isSubmitting,
+        errorMessage = errorMessage,
     )
 }
 
@@ -258,7 +498,7 @@ private fun formatAccountName(account: Account): String =
     if (account.archived) "${account.name}（已归档）" else account.name
 
 private fun Transaction.formatStatsStatusLabel(): String = when {
-    excludeFromStats -> "不计入收支统计（已排除）"
+    excludeFromStats -> "报销/不计入收支（已排除）"
     type == TransactionType.TRANSFER -> "内部转账（不计入日常收支）"
     type == TransactionType.DEBT_REPAYMENT -> "信用还款（不计入日常收支）"
     type == TransactionType.BALANCE_ADJUSTMENT -> "余额校准（不计入日常收支）"

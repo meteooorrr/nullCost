@@ -296,6 +296,11 @@ class TransactionEditViewModelTest {
             },
         )
 
+        // Wait for Room catalog flow initial emission before racing loadTransaction calls.
+        withTimeout(5_000L) {
+            raceViewModel.uiState.first { it.selectableExpenseCategories.isNotEmpty() }
+        }
+
         // Start loading txA (in-flight), then rapidly supersede with loadTransaction(txB).
         raceViewModel.loadTransaction(txA)
         raceViewModel.loadTransaction(txB)
@@ -315,5 +320,44 @@ class TransactionEditViewModelTest {
         assertEquals("88.00", finalState.amountInput)
         assertEquals(transportCategoryId, finalState.selectedCategoryId)
         assertEquals("第二笔", finalState.note)
+    }
+
+    @Test
+    fun togglingExcludeFromStatsInEditImmediatelyUpdatesDailyAndMonthlySummaries() = runBlocking {
+        val dec24 = LocalDate.of(2026, 12, 24).toEpochDay()
+        val txId = repository.recordTransaction(
+            QuickTransactionDraft(
+                type = TransactionType.EXPENSE,
+                amount = Money.ofCents(8_000L),
+                occurredAtEpochMillis = fixedNowMillis,
+                localDateEpochDay = dec24,
+                categoryId = foodCategoryId,
+                accountId = bankId,
+                excludeFromStats = false,
+            ),
+        )
+        assertEquals(8_000L, database.transactionSummaryDao().getPeriodSummary(dec24, dec24).totalExpenseCents)
+
+        // Toggle excludeFromStats -> true
+        viewModel.loadTransaction(txId)
+        val loaded = awaitState { !it.isLoading && it.transactionId == txId }
+        assertFalse(loaded.excludeFromStats)
+
+        viewModel.onToggleExcludeFromStats(true)
+        viewModel.saveChanges()
+        awaitState { it.saveCompletedMessage != null }
+        assertTrue(repository.getTransactionById(txId)!!.excludeFromStats)
+        assertEquals(0L, database.transactionSummaryDao().getPeriodSummary(dec24, dec24).totalExpenseCents)
+
+        // Reload and toggle back to false -> included in stats again
+        viewModel.clearSaveCompletedMessage()
+        viewModel.loadTransaction(txId)
+        val reloaded = awaitState { !it.isLoading && it.transactionId == txId && it.excludeFromStats }
+        assertTrue(reloaded.excludeFromStats)
+        viewModel.onToggleExcludeFromStats(false)
+        viewModel.saveChanges()
+        awaitState { it.saveCompletedMessage != null }
+        assertFalse(repository.getTransactionById(txId)!!.excludeFromStats)
+        assertEquals(8_000L, database.transactionSummaryDao().getPeriodSummary(dec24, dec24).totalExpenseCents)
     }
 }

@@ -210,6 +210,7 @@ class LedgerRepositoryUpdateTest {
                 categoryId = foodCategoryId,
                 note = "  更新备注  ",
                 tagIds = listOf(tagB, tagB),
+                excludeFromStats = true,
             ),
         )
 
