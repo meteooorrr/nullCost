@@ -38,5 +38,23 @@ class AssetsRouteTest {
         val raw = "已更新余额 ¥12,345.67（可用 -¥100.00）"
         assertEquals(raw, maskAssetsStatusMessageIfHidden(raw, hideAmounts = false))
         assertEquals("已更新余额 ****（可用 ****）", maskAssetsStatusMessageIfHidden(raw, hideAmounts = true))
+
+        val calibratedPositive = "已校准「招商银行」余额（差额 +¥200.50）"
+        val calibratedNegative = "已校准「招行信用卡」余额（差额 -¥1,200.00）"
+        assertEquals(
+            "已校准「招商银行」余额（差额 ****）",
+            maskAssetsStatusMessageIfHidden(calibratedPositive, hideAmounts = true),
+        )
+        assertEquals(
+            "已校准「招行信用卡」余额（差额 ****）",
+            maskAssetsStatusMessageIfHidden(calibratedNegative, hideAmounts = true),
+        )
+        assertEquals(
+            "差额 **** / **** / **** / **** / ****",
+            maskAssetsStatusMessageIfHidden(
+                "差额 ¥-100.00 / ¥+100.00 / -¥100.00 / +¥100.00 / ￥500",
+                hideAmounts = true,
+            ),
+        )
     }
 }

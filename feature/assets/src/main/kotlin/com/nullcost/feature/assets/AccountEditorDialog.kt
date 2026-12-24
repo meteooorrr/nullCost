@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -18,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -43,7 +45,6 @@ import com.nullcost.core.model.AccountType
 import com.nullcost.core.ui.LocalHideAmounts
 import com.nullcost.core.ui.MoneyMaskFormatter
 import com.nullcost.core.ui.MoneyText
-import com.nullcost.core.ui.MoneyTone
 import com.nullcost.core.ui.NullCostTheme
 
 @Composable
@@ -59,6 +60,7 @@ fun AccountEditorDialog(
     onIncludeInNetWorthChange: (Boolean) -> Unit,
     onColorSelect: (Long) -> Unit,
     onNoteChange: (String) -> Unit,
+    onCalibrateBalance: (() -> Unit)? = null,
     onSave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -83,6 +85,7 @@ fun AccountEditorDialog(
                 onIncludeInNetWorthChange = onIncludeInNetWorthChange,
                 onColorSelect = onColorSelect,
                 onNoteChange = onNoteChange,
+                onCalibrateBalance = onCalibrateBalance,
             )
         },
         confirmButton = {
@@ -119,6 +122,7 @@ private fun AccountEditorFormContent(
     onIncludeInNetWorthChange: (Boolean) -> Unit,
     onColorSelect: (Long) -> Unit,
     onNoteChange: (String) -> Unit,
+    onCalibrateBalance: (() -> Unit)?,
 ) {
     val spacing = NullCostTheme.spacing
     val spec = AccountTypeCatalog.specFor(editor.type)
@@ -149,6 +153,7 @@ private fun AccountEditorFormContent(
             editor = editor,
             onInitialBalanceChange = onInitialBalanceChange,
             onInitialBalanceNegativeChange = onInitialBalanceNegativeChange,
+            onCalibrateBalance = onCalibrateBalance,
         )
 
         if (editor.isLiability) {
@@ -276,9 +281,13 @@ private fun AccountBalanceSection(
     editor: AccountEditorState,
     onInitialBalanceChange: (String) -> Unit,
     onInitialBalanceNegativeChange: (Boolean) -> Unit,
+    onCalibrateBalance: (() -> Unit)?,
 ) {
     if (editor.isEditing) {
-        ReadOnlyAccountBalanceCard(editor = editor)
+        ReadOnlyAccountBalanceCard(
+            editor = editor,
+            onCalibrateBalance = onCalibrateBalance,
+        )
     } else {
         InitialBalanceInputSection(
             editor = editor,
@@ -289,19 +298,23 @@ private fun AccountBalanceSection(
 }
 
 @Composable
-private fun ReadOnlyAccountBalanceCard(editor: AccountEditorState) {
+private fun ReadOnlyAccountBalanceCard(
+    editor: AccountEditorState,
+    onCalibrateBalance: (() -> Unit)?,
+) {
     val spacing = NullCostTheme.spacing
+    val hideAmounts = LocalHideAmounts.current
     val balanceLabel = when {
+        hideAmounts -> "当前余额"
         editor.isLiability && editor.existingBalance.isNegative -> "当前溢缴"
         editor.isLiability -> "当前待还"
         else -> "当前余额"
     }
-    val balanceTone = when {
-        editor.isLiability && editor.existingBalance.isPositive -> MoneyTone.EXPENSE
-        editor.isLiability && editor.existingBalance.isNegative -> MoneyTone.INCOME
-        !editor.isLiability && editor.existingBalance.isNegative -> MoneyTone.EXPENSE
-        else -> MoneyTone.DEFAULT
-    }
+    val balanceTone = resolveAccountBalanceTone(
+        isLiability = editor.isLiability,
+        balance = editor.existingBalance,
+        hideAmounts = hideAmounts,
+    )
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -325,16 +338,40 @@ private fun ReadOnlyAccountBalanceCard(editor: AccountEditorState) {
                 )
                 MoneyText(
                     money = editor.existingBalance,
+                    hideAmounts = hideAmounts,
                     tone = balanceTone,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.testTag(ACCOUNT_EDITOR_READONLY_BALANCE_TAG),
                 )
             }
             Text(
-                text = "余额随记账流水自动更新，后续可通过余额校准调整",
+                text = "余额随记账流水自动更新，如需手工对账可点击下方按钮校准余额",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (onCalibrateBalance != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(
+                        onClick = onCalibrateBalance,
+                        enabled = !editor.isSaving,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag(ACCOUNT_EDITOR_CALIBRATE_BUTTON_TAG),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Tune,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "校准余额",
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }

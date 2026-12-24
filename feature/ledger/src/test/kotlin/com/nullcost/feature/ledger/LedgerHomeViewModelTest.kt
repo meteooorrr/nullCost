@@ -393,4 +393,32 @@ class LedgerHomeViewModelTest {
         val dismissed = awaitState { it.inspectedTransaction == null }
         assertNull(dismissed.inspectedTransaction)
     }
+
+    @Test
+    fun balanceAdjustmentWithExcludeFromStatsStillShowsCalibrationBadgeAndStatusLabel() = runBlocking {
+        val dec24 = LocalDate.of(2026, 12, 24)
+        val adjustmentId = database.transactionDao().insert(
+            TransactionEntity(
+                type = TransactionType.BALANCE_ADJUSTMENT,
+                amountCents = 25_000L,
+                occurredAtEpochMillis = epochMillisOf(dec24, 15, 0),
+                localDateEpochDay = dec24.toEpochDay(),
+                accountId = bankId,
+                note = "月末对账",
+                excludeFromStats = true,
+                createdAtEpochMillis = fixedNowMillis,
+                updatedAtEpochMillis = fixedNowMillis,
+            ),
+        )
+
+        val state = awaitState { state ->
+            state.dayGroups.any { group -> group.items.any { it.transaction.id == adjustmentId } }
+        }
+        val item = state.dayGroups.single().items.single { it.transaction.id == adjustmentId }
+        assertTrue(item.isExcludedBadgeVisible)
+        assertEquals("余额校准", item.excludedBadgeText)
+        assertEquals("余额校准（不计入日常收支）", item.statsStatusLabel)
+        assertEquals(Money.ZERO, state.monthlySummary.totalIncome)
+        assertEquals(Money.ZERO, state.monthlySummary.totalExpense)
+    }
 }

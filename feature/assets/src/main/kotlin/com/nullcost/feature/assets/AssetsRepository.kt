@@ -3,11 +3,18 @@ package com.nullcost.feature.assets
 import androidx.room.withTransaction
 import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.dao.AccountDao
+import com.nullcost.core.database.dao.LoanDao
+import com.nullcost.core.database.dao.TransactionDao
 import com.nullcost.core.database.entity.AccountEntity
+import com.nullcost.core.database.entity.TransactionEntity
 import com.nullcost.core.database.mapper.toDomain
 import com.nullcost.core.model.Account
 import com.nullcost.core.model.AccountType
+import com.nullcost.core.model.LoanRecord
 import com.nullcost.core.model.Money
+import com.nullcost.core.model.TransactionType
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -44,20 +51,50 @@ data class AccountUpdateDraft(
 )
 
 /**
- * Offline repository managing deposit and liability account details.
+ * Validated payload for manually calibrating an account's live balance.
+ */
+data class BalanceCalibrationDraft(
+    val accountId: Long,
+    val targetBalance: Money,
+    val note: String = "",
+)
+
+/**
+ * Atomic outcome returned after calibrating an account balance and persisting its
+ * standalone [TransactionType.BALANCE_ADJUSTMENT] audit record.
+ */
+data class BalanceCalibrationResult(
+    val accountId: Long,
+    val transactionId: Long,
+    val previousBalance: Money,
+    val targetBalance: Money,
+    val delta: Money,
+    val occurredAtEpochMillis: Long,
+    val localDateEpochDay: Long,
+)
+
+/**
+ * Offline repository managing deposit/liability account details, loan observation for net worth,
+ * and atomic manual balance calibration.
  * Accounts are strictly archived (`archived = true`) and never physically deleted.
  */
 class AssetsRepository(
     private val database: NullCostDatabase,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val zoneId: () -> ZoneId = ZoneId::systemDefault,
 ) {
     private val accountDao: AccountDao = database.accountDao()
+    private val loanDao: LoanDao = database.loanDao()
+    private val transactionDao: TransactionDao = database.transactionDao()
 
     fun observeAllAccounts(): Flow<List<Account>> =
         accountDao.observeAll().map { entities -> entities.map { it.toDomain() } }
 
     fun observeActiveAccounts(): Flow<List<Account>> =
         accountDao.observeActive().map { entities -> entities.map { it.toDomain() } }
+
+    fun observeActiveLoans(): Flow<List<LoanRecord>> =
+        loanDao.observeActiveLoans().map { entities -> entities.map { it.toDomain() } }
 
     suspend fun getAccountById(id: Long): Account? =
         accountDao.getById(id)?.toDomain()
@@ -154,6 +191,80 @@ class AssetsRepository(
             archived = false,
             updatedAtEpochMillis = clock(),
         )
+    }
+
+    /**
+     * Atomically calibrates an active account's live balance to [BalanceCalibrationDraft.targetBalance]
+     * by inserting a standalone [TransactionType.BALANCE_ADJUSTMENT] audit record (excluded from daily stats)
+     * without mutating any existing historical transaction rows.
+     */
+    suspend fun calibrateAccountBalance(draft: BalanceCalibrationDraft): BalanceCalibrationResult {
+        require(AccountFormValidator.isWithinMoneyCeiling(draft.targetBalance)) {
+            "目标余额超出支持范围"
+        }
+        val trimmedNote = draft.note.trim()
+        require(trimmedNote.length <= BalanceCalibrationFormValidator.MAX_NOTE_LENGTH) {
+            "校准备注不能超过 ${BalanceCalibrationFormValidator.MAX_NOTE_LENGTH} 个字"
+        }
+
+        return database.withTransaction {
+            val existing = accountDao.getById(draft.accountId)
+                ?: throw IllegalArgumentException("未找到指定账户")
+            require(!existing.archived) {
+                "已归档账户请先恢复后再校准余额"
+            }
+
+            val deltaCents = runCatching {
+                Math.subtractExact(draft.targetBalance.cents, existing.balanceCents)
+            }.getOrElse {
+                throw IllegalArgumentException("校准差额超出支持范围")
+            }
+            require(deltaCents != 0L) {
+                "目标余额与当前余额一致，无需校准"
+            }
+
+            val now = clock()
+            val localDateEpochDay = Instant.ofEpochMilli(now)
+                .atZone(zoneId())
+                .toLocalDate()
+                .toEpochDay()
+
+            val adjustmentEntity = TransactionEntity(
+                type = TransactionType.BALANCE_ADJUSTMENT,
+                amountCents = deltaCents,
+                occurredAtEpochMillis = now,
+                localDateEpochDay = localDateEpochDay,
+                categoryId = null,
+                accountId = existing.id,
+                targetAccountId = null,
+                note = trimmedNote,
+                merchant = "",
+                excludeFromStats = true,
+                refundOfId = null,
+                importBatchId = null,
+                receiptRelativePath = null,
+                createdAtEpochMillis = now,
+                updatedAtEpochMillis = now,
+                deletedAtEpochMillis = null,
+            )
+            val txId = transactionDao.insert(adjustmentEntity)
+            val updatedRows = accountDao.updateBalance(
+                id = existing.id,
+                balanceCents = draft.targetBalance.cents,
+                updatedAtEpochMillis = now,
+            )
+            require(updatedRows == 1) { "更新账户余额失败" }
+
+            BalanceCalibrationResult(
+                accountId = existing.id,
+                transactionId = txId,
+                previousBalance = Money.ofCents(existing.balanceCents),
+                targetBalance = draft.targetBalance,
+                delta = Money.ofCents(deltaCents),
+                occurredAtEpochMillis = now,
+                localDateEpochDay = localDateEpochDay,
+            )
+        }
     }
 
     private fun validateAccountName(rawName: String): String {

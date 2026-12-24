@@ -34,10 +34,10 @@ data class LedgerTransactionItem(
 
     val excludedBadgeText: String
         get() = when {
-            transaction.excludeFromStats -> "报销/不计收支"
             transaction.type == TransactionType.TRANSFER -> "内部转账"
             transaction.type == TransactionType.DEBT_REPAYMENT -> "信用还款"
             transaction.type == TransactionType.BALANCE_ADJUSTMENT -> "余额校准"
+            transaction.excludeFromStats -> "报销/不计收支"
             else -> ""
         }
 }
@@ -508,10 +508,10 @@ private fun formatAccountName(account: Account): String =
     if (account.archived) "${account.name}（已归档）" else account.name
 
 private fun Transaction.formatStatsStatusLabel(): String = when {
-    excludeFromStats -> "报销/不计入收支（已排除）"
     type == TransactionType.TRANSFER -> "内部转账（不计入日常收支）"
     type == TransactionType.DEBT_REPAYMENT -> "信用还款（不计入日常收支）"
     type == TransactionType.BALANCE_ADJUSTMENT -> "余额校准（不计入日常收支）"
+    excludeFromStats -> "报销/不计入收支（已排除）"
     type == TransactionType.REFUND -> "退款冲抵支出"
     else -> "计入收支统计"
 }

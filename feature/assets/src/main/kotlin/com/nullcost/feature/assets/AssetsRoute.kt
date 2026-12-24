@@ -19,7 +19,7 @@ import com.nullcost.core.ui.components.ConfirmActionDialog
 
 const val ASSETS_ROUTE: String = "assets"
 
-private val ASSETS_STATUS_AMOUNT_REGEX: Regex = Regex("[+-]?¥[0-9,]+(?:\\.[0-9]{1,2})?")
+private val ASSETS_STATUS_AMOUNT_REGEX: Regex = Regex("[+-]?[¥￥]\\s*[+-]?[0-9,]+(?:\\.[0-9]{1,2})?")
 
 @Composable
 fun AssetsRoute(
@@ -38,6 +38,12 @@ fun AssetsRoute(
     val snackbarHostState = remember { SnackbarHostState() }
     val hideAmounts = LocalHideAmounts.current
 
+    LaunchedEffect(hideAmounts) {
+        if (hideAmounts) {
+            snackbarHostState.currentSnackbarData?.dismiss()
+        }
+    }
+
     LaunchedEffect(uiState.statusMessage) {
         val message = uiState.statusMessage ?: return@LaunchedEffect
         try {
@@ -53,6 +59,7 @@ fun AssetsRoute(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
         onAddAccount = { viewModel.openCreateDialog() },
+        onCalibrateAccount = viewModel::openCalibrationDialog,
         onEditAccount = viewModel::openEditDialog,
         onRequestArchiveAccount = viewModel::requestArchive,
         onRestoreAccount = viewModel::restoreAccount,
@@ -93,8 +100,20 @@ private fun AssetsDialogs(
             onIncludeInNetWorthChange = { viewModel.updateEditor(includeInNetWorth = it) },
             onColorSelect = { viewModel.updateEditor(colorArgb = it) },
             onNoteChange = { viewModel.updateEditor(note = it) },
+            onCalibrateBalance = if (editor.isEditing) viewModel::openCalibrationFromEditor else null,
             onSave = viewModel::saveEditor,
             onDismiss = viewModel::dismissEditor,
+        )
+    }
+
+    uiState.calibration?.let { calibration ->
+        BalanceCalibrationDialog(
+            state = calibration,
+            onTargetBalanceChange = { viewModel.updateCalibration(targetBalanceText = it) },
+            onTargetBalanceNegativeChange = { viewModel.updateCalibration(isTargetBalanceNegative = it) },
+            onNoteChange = { viewModel.updateCalibration(note = it) },
+            onConfirm = viewModel::saveCalibration,
+            onDismiss = viewModel::dismissCalibration,
         )
     }
 

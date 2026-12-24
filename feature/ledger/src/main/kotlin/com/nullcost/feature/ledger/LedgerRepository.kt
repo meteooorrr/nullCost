@@ -292,7 +292,11 @@ class LedgerRepository(
             validator.validateTags(tagIds = distinctTagIds, allowedArchivedTagIds = existingTagIds.toSet())
 
             val now = clock()
-            val resolvedExclude = if (draft.type.affectsDailyStatsByDefault) draft.excludeFromStats else false
+            val resolvedExclude = when {
+                draft.type.affectsDailyStatsByDefault -> draft.excludeFromStats
+                draft.type == TransactionType.BALANCE_ADJUSTMENT -> existingTx.excludeFromStats
+                else -> false
+            }
             val updatedTx = existingTx.copy(
                 type = draft.type,
                 amount = draft.amount,

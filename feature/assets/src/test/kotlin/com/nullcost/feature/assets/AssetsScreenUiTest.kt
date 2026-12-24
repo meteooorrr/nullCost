@@ -20,8 +20,11 @@ import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.NullCostDatabaseFactory
+import com.nullcost.core.database.entity.LoanEntity
 import com.nullcost.core.model.AccountType
+import com.nullcost.core.model.LoanDirection
 import com.nullcost.core.model.Money
+import com.nullcost.core.model.TransactionType
 import com.nullcost.core.ui.NullCostTheme
 import com.nullcost.core.ui.PRIVACY_EYE_TOGGLE_TAG
 import com.nullcost.core.ui.ProvidePrivacyMask
@@ -84,6 +87,9 @@ class AssetsScreenUiTest {
         }
         composeRule.onNodeWithText("暂无账户").assertIsDisplayed()
 
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(EMPTY_STATE_ACTION_TAG))
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG).performTouchInput { swipeUp() }
         composeRule.onNodeWithTag(EMPTY_STATE_ACTION_TAG).performClick()
         composeRule.onNodeWithTag(ACCOUNT_EDITOR_DIALOG_TAG).assertIsDisplayed()
         composeRule.onNodeWithTag(ACCOUNT_EDITOR_NAME_INPUT_TAG).performScrollTo().performTextInput("招商银行")
@@ -220,6 +226,9 @@ class AssetsScreenUiTest {
             composeRule.onAllNodesWithTag(assetAccountCardTag(wechatId)).fetchSemanticsNodes().isNotEmpty()
         }
 
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(assetAccountArchiveButtonTag(wechatId)))
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG).performTouchInput { swipeUp() }
         composeRule.onNodeWithTag(assetAccountArchiveButtonTag(wechatId)).performClick()
         composeRule.onNodeWithTag(CONFIRM_ACTION_DIALOG_TAG).assertIsDisplayed()
         composeRule.onNodeWithTag(CONFIRM_ACTION_DISMISS_TAG).performClick()
@@ -383,5 +392,229 @@ class AssetsScreenUiTest {
         composeRule.onNodeWithText("账单日需为 1-31 的整数").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("还款日需为 1-31 的整数").performScrollTo().assertIsDisplayed()
         assertTrue(runBlocking { database.accountDao().getAll().isEmpty() })
+    }
+
+    @Test
+    fun netWorthSummaryCardDisplaysZeroOnEmptyUpdatesLiveAndShowsExcludedAccountNote() {
+        mountAssetsRoute()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(ASSETS_NET_WORTH_CARD_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(ASSETS_NET_WORTH_VALUE_TAG).assertTextEquals("¥0.00")
+        composeRule.onNodeWithTag(ASSETS_TOTAL_ASSETS_VALUE_TAG).assertTextEquals("¥0.00")
+        composeRule.onNodeWithTag(ASSETS_TOTAL_LIABILITIES_VALUE_TAG).assertTextEquals("¥0.00")
+
+        runBlocking {
+            repository.createAccount(
+                AccountCreateDraft(
+                    name = "招商储蓄卡",
+                    type = AccountType.BANK_CARD,
+                    initialBalance = Money.ofCents(1_500_000L),
+                    includeInNetWorth = true,
+                ),
+            )
+            repository.createAccount(
+                AccountCreateDraft(
+                    name = "代管账户",
+                    type = AccountType.OTHER_ASSET,
+                    initialBalance = Money.ofCents(300_000L),
+                    includeInNetWorth = false,
+                ),
+            )
+            repository.createAccount(
+                AccountCreateDraft(
+                    name = "招行信用卡",
+                    type = AccountType.CREDIT_CARD,
+                    initialBalance = Money.ofCents(420_000L),
+                    includeInNetWorth = true,
+                ),
+            )
+        }
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(ASSETS_EXCLUDED_ACCOUNTS_NOTE_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(ASSETS_TOTAL_ASSETS_VALUE_TAG).assertTextEquals("¥15,000.00")
+        composeRule.onNodeWithTag(ASSETS_TOTAL_LIABILITIES_VALUE_TAG).assertTextEquals("¥4,200.00")
+        composeRule.onNodeWithTag(ASSETS_NET_WORTH_VALUE_TAG).assertTextEquals("¥10,800.00")
+        composeRule.onNodeWithTag(ASSETS_EXCLUDED_ACCOUNTS_NOTE_TAG).assertTextEquals("已排除 1 个不计入净资产账户")
+
+        runBlocking {
+            database.loanDao().insertLoan(
+                LoanEntity(
+                    direction = LoanDirection.LEND,
+                    counterparty = "朋友",
+                    principalCents = 100_000L,
+                    repaidCents = 0L,
+                    occurredDateEpochDay = 19_675L,
+                    settled = false,
+                ),
+            )
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(ASSETS_ACTIVE_LOANS_NOTE_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(ASSETS_ACTIVE_LOANS_NOTE_TAG).assertTextEquals("已含 1 笔未结清借支")
+        composeRule.onNodeWithTag(ASSETS_TOTAL_ASSETS_VALUE_TAG).assertTextEquals("¥16,000.00")
+        composeRule.onNodeWithTag(ASSETS_NET_WORTH_VALUE_TAG).assertTextEquals("¥11,800.00")
+    }
+
+    @Test
+    fun calibrationDialogFlowValidatesZeroDeltaCalibratesAssetAndLiabilityOverpayment() {
+        val (bankId, cardId) = runBlocking {
+            val bank = repository.createAccount(
+                AccountCreateDraft(
+                    name = "工资卡",
+                    type = AccountType.BANK_CARD,
+                    initialBalance = Money.ofCents(100_000L),
+                ),
+            )
+            val card = repository.createAccount(
+                AccountCreateDraft(
+                    name = "招行信用卡",
+                    type = AccountType.CREDIT_CARD,
+                    initialBalance = Money.ofCents(30_000L),
+                ),
+            )
+            bank to card
+        }
+
+        mountAssetsRoute()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(assetAccountCalibrateButtonTag(bankId)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Open calibration dialog on asset account
+        composeRule.onNodeWithTag(assetAccountCalibrateButtonTag(bankId)).performClick()
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_DIALOG_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_CURRENT_BALANCE_TAG).assertTextEquals("¥1,000.00")
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_DELTA_PREVIEW_TAG).assertTextEquals("--")
+
+        // Enter identical target balance -> validation error
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_TARGET_INPUT_TAG).performScrollTo().performTextInput("1000.00")
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_CONFIRM_BUTTON_TAG).performClick()
+        composeRule.onNodeWithText("目标余额与当前余额一致，无需校准").performScrollTo().assertIsDisplayed()
+
+        // Enter higher target balance -> live preview & save
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_TARGET_INPUT_TAG).performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_TARGET_INPUT_TAG).performTextInput("1250.50")
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_DELTA_PREVIEW_TAG)
+            .performScrollTo()
+            .assertTextEquals("+¥250.50")
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_NOTE_INPUT_TAG).performScrollTo().performTextInput("月末盘点")
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_CONFIRM_BUTTON_TAG).performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(BALANCE_CALIBRATION_DIALOG_TAG).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag(ASSETS_TOTAL_ASSETS_VALUE_TAG).assertTextEquals("¥1,250.50")
+        composeRule.onNodeWithTag(ASSETS_NET_WORTH_VALUE_TAG).assertTextEquals("¥950.50")
+        composeRule.onNodeWithTag(assetAccountBalanceTag(bankId)).assertTextEquals("¥1,250.50")
+
+        // Wait for transient calibration snackbar to dismiss and clear bottom FAB before editing lower card
+        composeRule.mainClock.advanceTimeBy(5_000L)
+        composeRule.waitForIdle()
+
+        // Launch calibration from Edit Account dialog shortcut on liability account & set overpayment via sign toggle
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(assetAccountEditButtonTag(cardId)))
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG).performTouchInput { swipeUp() }
+        composeRule.onNodeWithTag(assetAccountEditButtonTag(cardId)).performClick()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_DIALOG_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_CALIBRATE_BUTTON_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_DIALOG_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_SIGN_NEGATIVE_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_TARGET_INPUT_TAG).performScrollTo().performTextInput("50.00")
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_DELTA_PREVIEW_TAG)
+            .performScrollTo()
+            .assertTextEquals("-¥350.00")
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_CONFIRM_BUTTON_TAG).performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(BALANCE_CALIBRATION_DIALOG_TAG).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(ASSETS_NET_WORTH_CARD_TAG))
+        composeRule.onNodeWithTag(ASSETS_TOTAL_LIABILITIES_VALUE_TAG).assertTextEquals("-¥50.00")
+        composeRule.onNodeWithTag(ASSETS_NET_WORTH_VALUE_TAG).assertTextEquals("¥1,300.50")
+
+        val txs = runBlocking { database.transactionDao().getAllForBackup() }
+        assertEquals(2, txs.size)
+        assertTrue(txs.all { it.type == TransactionType.BALANCE_ADJUSTMENT && it.excludeFromStats })
+        assertEquals(listOf(25_050L, -35_000L), txs.map { it.amountCents })
+        assertEquals("月末盘点", txs.first().note)
+    }
+
+    @Test
+    fun privacyEyeMasksNetWorthSummaryCardCalibrationDialogAndOverpaidLiabilityPolarityLabels() {
+        val (bankId, overpaidCardId) = runBlocking {
+            val bank = repository.createAccount(
+                AccountCreateDraft(
+                    name = "隐私储蓄卡",
+                    type = AccountType.BANK_CARD,
+                    initialBalance = Money.ofCents(888_880L),
+                ),
+            )
+            val card = repository.createAccount(
+                AccountCreateDraft(
+                    name = "溢缴信用卡",
+                    type = AccountType.CREDIT_CARD,
+                    initialBalance = Money.ofCents(-25_000L),
+                ),
+            )
+            bank to card
+        }
+
+        mountAssetsRoute()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(assetAccountCardTag(bankId)).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(assetAccountCardTag(overpaidCardId)))
+        composeRule.onNodeWithText("溢缴").assertIsDisplayed()
+
+        composeRule.onNodeWithTag(PRIVACY_EYE_TOGGLE_TAG).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("****").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Overpaid liability card hides "溢缴" polarity label while masked
+        assertTrue(composeRule.onAllNodesWithText("溢缴").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("待还").fetchSemanticsNodes().isEmpty())
+
+        // Edit dialog on overpaid liability card shows neutral "当前余额" label instead of "当前溢缴"
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(assetAccountEditButtonTag(overpaidCardId)))
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG).performTouchInput { swipeUp() }
+        composeRule.onNodeWithTag(assetAccountEditButtonTag(overpaidCardId)).performClick()
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_READONLY_BALANCE_LABEL_TAG)
+            .performScrollTo()
+            .assertTextEquals("当前余额")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_READONLY_BALANCE_TAG)
+            .performScrollTo()
+            .assertTextEquals("****")
+        composeRule.onNodeWithTag(ACCOUNT_EDITOR_CANCEL_BUTTON_TAG).performClick()
+
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(ASSETS_NET_WORTH_CARD_TAG))
+        composeRule.onNodeWithTag(ASSETS_NET_WORTH_VALUE_TAG).assertTextEquals("****")
+        composeRule.onNodeWithTag(ASSETS_TOTAL_ASSETS_VALUE_TAG).assertTextEquals("****")
+        composeRule.onNodeWithTag(ASSETS_TOTAL_LIABILITIES_VALUE_TAG).assertTextEquals("****")
+
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(assetAccountCalibrateButtonTag(bankId)))
+        composeRule.onNodeWithTag(assetAccountCalibrateButtonTag(bankId)).performClick()
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_DIALOG_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_CURRENT_BALANCE_TAG).assertTextEquals("****")
+        assertTrue(composeRule.onAllNodesWithText("8,888.80", substring = true).fetchSemanticsNodes().isEmpty())
+
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_TARGET_INPUT_TAG).performScrollTo().performTextInput("9000")
+        composeRule.onNodeWithTag(BALANCE_CALIBRATION_DELTA_PREVIEW_TAG)
+            .performScrollTo()
+            .assertTextEquals("****")
+        assertTrue(composeRule.onAllNodesWithText("111.20", substring = true).fetchSemanticsNodes().isEmpty())
     }
 }

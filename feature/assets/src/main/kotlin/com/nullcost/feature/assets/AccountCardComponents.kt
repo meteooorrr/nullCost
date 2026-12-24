@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +41,18 @@ import com.nullcost.core.ui.MoneyText
 import com.nullcost.core.ui.MoneyTone
 import com.nullcost.core.ui.NullCostTheme
 
+internal fun resolveAccountBalanceTone(
+    isLiability: Boolean,
+    balance: Money,
+    hideAmounts: Boolean,
+): MoneyTone = when {
+    hideAmounts -> MoneyTone.DEFAULT
+    isLiability && balance.isPositive -> MoneyTone.EXPENSE
+    isLiability && balance.isNegative -> MoneyTone.INCOME
+    !isLiability && balance.isNegative -> MoneyTone.EXPENSE
+    else -> MoneyTone.DEFAULT
+}
+
 @Composable
 internal fun AccountGroupHeader(
     title: String,
@@ -50,12 +63,12 @@ internal fun AccountGroupHeader(
     modifier: Modifier = Modifier,
 ) {
     val spacing = NullCostTheme.spacing
-    val tone = when {
-        isLiability && total.isPositive -> MoneyTone.EXPENSE
-        isLiability && total.isNegative -> MoneyTone.INCOME
-        !isLiability && total.isNegative -> MoneyTone.EXPENSE
-        else -> MoneyTone.DEFAULT
-    }
+    val hideAmounts = LocalHideAmounts.current
+    val tone = resolveAccountBalanceTone(
+        isLiability = isLiability,
+        balance = total,
+        hideAmounts = hideAmounts,
+    )
 
     Row(
         modifier = modifier
@@ -72,6 +85,7 @@ internal fun AccountGroupHeader(
         )
         MoneyText(
             money = total,
+            hideAmounts = hideAmounts,
             tone = tone,
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.testTag(totalTag),
@@ -82,6 +96,7 @@ internal fun AccountGroupHeader(
 @Composable
 internal fun ActiveAccountCard(
     account: Account,
+    onCalibrate: () -> Unit,
     onEdit: () -> Unit,
     onArchive: () -> Unit,
     modifier: Modifier = Modifier,
@@ -127,6 +142,7 @@ internal fun ActiveAccountCard(
 
             ActiveAccountCardActions(
                 accountId = account.id,
+                onCalibrate = onCalibrate,
                 onEdit = onEdit,
                 onArchive = onArchive,
             )
@@ -136,14 +152,14 @@ internal fun ActiveAccountCard(
 
 @Composable
 private fun ActiveAccountBalanceColumn(account: Account) {
-    val balanceTone = when {
-        account.isLiability && account.balance.isPositive -> MoneyTone.EXPENSE
-        account.isLiability && account.balance.isNegative -> MoneyTone.INCOME
-        !account.isLiability && account.balance.isNegative -> MoneyTone.EXPENSE
-        else -> MoneyTone.DEFAULT
-    }
+    val hideAmounts = LocalHideAmounts.current
+    val balanceTone = resolveAccountBalanceTone(
+        isLiability = account.isLiability,
+        balance = account.balance,
+        hideAmounts = hideAmounts,
+    )
     Column(horizontalAlignment = Alignment.End) {
-        if (account.isLiability) {
+        if (account.isLiability && !hideAmounts) {
             Text(
                 text = if (account.balance.isNegative) "溢缴" else "待还",
                 style = MaterialTheme.typography.labelSmall,
@@ -152,6 +168,7 @@ private fun ActiveAccountBalanceColumn(account: Account) {
         }
         MoneyText(
             money = account.balance,
+            hideAmounts = hideAmounts,
             tone = balanceTone,
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.testTag(assetAccountBalanceTag(account.id)),
@@ -159,17 +176,36 @@ private fun ActiveAccountBalanceColumn(account: Account) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActiveAccountCardActions(
     accountId: Long,
+    onCalibrate: () -> Unit,
     onEdit: () -> Unit,
     onArchive: () -> Unit,
 ) {
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        TextButton(
+            onClick = onCalibrate,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.testTag(assetAccountCalibrateButtonTag(accountId)),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Tune,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = "校准",
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        }
         TextButton(
             onClick = onEdit,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -182,6 +218,8 @@ private fun ActiveAccountCardActions(
             )
             Text(
                 text = "编辑",
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(start = 4.dp),
             )
         }
@@ -197,6 +235,8 @@ private fun ActiveAccountCardActions(
             )
             Text(
                 text = "归档",
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(start = 4.dp),
             )
         }

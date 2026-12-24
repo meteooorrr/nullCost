@@ -36,6 +36,7 @@ fun AssetsScreen(
     uiState: AssetsUiState,
     snackbarHostState: SnackbarHostState,
     onAddAccount: () -> Unit,
+    onCalibrateAccount: (Account) -> Unit,
     onEditAccount: (Account) -> Unit,
     onRequestArchiveAccount: (Account) -> Unit,
     onRestoreAccount: (Account) -> Unit,
@@ -72,6 +73,7 @@ fun AssetsScreen(
             AssetsAccountList(
                 uiState = uiState,
                 onAddAccount = onAddAccount,
+                onCalibrateAccount = onCalibrateAccount,
                 onEditAccount = onEditAccount,
                 onRequestArchiveAccount = onRequestArchiveAccount,
                 onRestoreAccount = onRestoreAccount,
@@ -88,6 +90,7 @@ fun AssetsScreen(
 private fun AssetsAccountList(
     uiState: AssetsUiState,
     onAddAccount: () -> Unit,
+    onCalibrateAccount: (Account) -> Unit,
     onEditAccount: (Account) -> Unit,
     onRequestArchiveAccount: (Account) -> Unit,
     onRestoreAccount: (Account) -> Unit,
@@ -105,6 +108,14 @@ private fun AssetsAccountList(
         ),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
+        item(key = "net_worth_summary") {
+            NetWorthSummaryCard(
+                summary = uiState.netWorthSummary,
+                excludedFromNetWorthCount = uiState.excludedFromNetWorthCount,
+                activeUnsettledLoanCount = uiState.activeUnsettledLoanCount,
+            )
+        }
+
         if (!uiState.isLoading && !uiState.hasActiveAccounts) {
             item(key = "empty_state") {
                 EmptyStateView(
@@ -121,6 +132,7 @@ private fun AssetsAccountList(
             accounts = uiState.assetAccounts,
             total = uiState.assetGroupTotal,
             isLiability = false,
+            onCalibrateAccount = onCalibrateAccount,
             onEditAccount = onEditAccount,
             onRequestArchiveAccount = onRequestArchiveAccount,
         )
@@ -129,6 +141,7 @@ private fun AssetsAccountList(
             accounts = uiState.liabilityAccounts,
             total = uiState.liabilityGroupTotal,
             isLiability = true,
+            onCalibrateAccount = onCalibrateAccount,
             onEditAccount = onEditAccount,
             onRequestArchiveAccount = onRequestArchiveAccount,
         )
@@ -147,6 +160,7 @@ private fun LazyListScope.activeAccountGroupItems(
     accounts: List<Account>,
     total: Money,
     isLiability: Boolean,
+    onCalibrateAccount: (Account) -> Unit,
     onEditAccount: (Account) -> Unit,
     onRequestArchiveAccount: (Account) -> Unit,
 ) {
@@ -175,6 +189,7 @@ private fun LazyListScope.activeAccountGroupItems(
     ) { account ->
         ActiveAccountCard(
             account = account,
+            onCalibrate = { onCalibrateAccount(account) },
             onEdit = { onEditAccount(account) },
             onArchive = { onRequestArchiveAccount(account) },
         )

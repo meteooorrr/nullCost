@@ -373,6 +373,7 @@ class LedgerRepositoryUpdateTest {
                 localDateEpochDay = TEST_EPOCH_DAY,
                 accountId = bankId,
                 note = "初始校准",
+                excludeFromStats = true,
                 createdAtEpochMillis = currentNow,
                 updatedAtEpochMillis = currentNow,
             ),
@@ -419,6 +420,7 @@ class LedgerRepositoryUpdateTest {
             ),
         )
         assertEquals("核对余额备注", updated.note)
+        assertTrue(updated.excludeFromStats)
         assertEquals(50_000L, balanceOf(bankId))
         assertEquals(30_000L, balanceOf(otherBankId))
     }

@@ -4,8 +4,12 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.NullCostDatabaseFactory
+import com.nullcost.core.database.entity.LoanEntity
 import com.nullcost.core.model.AccountType
+import com.nullcost.core.model.LoanDirection
 import com.nullcost.core.model.Money
+import com.nullcost.core.model.TransactionType
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -37,7 +41,11 @@ class AssetsViewModelTest {
         Dispatchers.setMain(testDispatcher)
         val context = ApplicationProvider.getApplicationContext<Context>()
         database = NullCostDatabaseFactory.createInMemory(context, allowMainThreadQueries = true)
-        repository = AssetsRepository(database = database, clock = { 1_700_000_000_000L })
+        repository = AssetsRepository(
+            database = database,
+            clock = { 1_700_000_000_000L },
+            zoneId = { ZoneId.of("Asia/Shanghai") },
+        )
         viewModel = AssetsViewModel(repository = repository)
     }
 
@@ -234,5 +242,229 @@ class AssetsViewModelTest {
             it.assetAccounts.size == 1 && it.archivedAccounts.isEmpty()
         }
         assertEquals(Money.ofCents(25_000L), restoredState.assetGroupTotal)
+    }
+
+    @Test
+    fun netWorthFormulaIncludesActiveLoansAndOverpaidLiabilitiesWhileExcludingNonIncludedAndArchived() = runBlocking {
+        seedNetWorthAccounts()
+        seedNetWorthLoans()
+
+        val state = awaitState {
+            !it.isLoading &&
+                it.assetAccounts.size == 2 &&
+                it.liabilityAccounts.size == 2 &&
+                it.activeUnsettledLoanCount == 2
+        }
+        // Group totals include all active accounts regardless of includeInNetWorth
+        assertEquals(Money.ofCents(1_500_000L), state.assetGroupTotal)
+        assertEquals(Money.ofCents(250_000L), state.liabilityGroupTotal)
+        // Net worth summary excludes non-included and archived, includes unsettled loans
+        assertEquals(1, state.excludedFromNetWorthCount)
+        assertEquals(Money.ofCents(1_080_000L), state.netWorthSummary.totalAssets)
+        assertEquals(Money.ofCents(290_000L), state.netWorthSummary.totalLiabilities)
+        assertEquals(Money.ofCents(790_000L), state.netWorthSummary.netWorth)
+    }
+
+    private suspend fun seedNetWorthAccounts() {
+        repository.createAccount(
+            AccountCreateDraft(
+                name = "工资卡",
+                type = AccountType.BANK_CARD,
+                initialBalance = Money.ofCents(1_000_000L),
+                includeInNetWorth = true,
+            ),
+        )
+        repository.createAccount(
+            AccountCreateDraft(
+                name = "代管公款",
+                type = AccountType.OTHER_ASSET,
+                initialBalance = Money.ofCents(500_000L),
+                includeInNetWorth = false,
+            ),
+        )
+        repository.createAccount(
+            AccountCreateDraft(
+                name = "招行信用卡",
+                type = AccountType.CREDIT_CARD,
+                initialBalance = Money.ofCents(300_000L),
+                includeInNetWorth = true,
+            ),
+        )
+        repository.createAccount(
+            AccountCreateDraft(
+                name = "溢缴花呗",
+                type = AccountType.HUABEI,
+                initialBalance = Money.ofCents(-50_000L),
+                includeInNetWorth = true,
+            ),
+        )
+        val archivedAssetId = repository.createAccount(
+            AccountCreateDraft(
+                name = "归档储蓄卡",
+                type = AccountType.BANK_CARD,
+                initialBalance = Money.ofCents(200_000L),
+                includeInNetWorth = true,
+            ),
+        )
+        repository.archiveAccount(archivedAssetId)
+    }
+
+    private suspend fun seedNetWorthLoans() {
+        database.loanDao().insertLoan(
+            LoanEntity(
+                direction = LoanDirection.LEND,
+                counterparty = "同事甲",
+                principalCents = 100_000L,
+                repaidCents = 20_000L,
+                occurredDateEpochDay = 19_675L,
+                settled = false,
+            ),
+        )
+        database.loanDao().insertLoan(
+            LoanEntity(
+                direction = LoanDirection.BORROW,
+                counterparty = "同事乙",
+                principalCents = 60_000L,
+                repaidCents = 20_000L,
+                occurredDateEpochDay = 19_675L,
+                settled = false,
+            ),
+        )
+        database.loanDao().insertLoan(
+            LoanEntity(
+                direction = LoanDirection.LEND,
+                counterparty = "已结清",
+                principalCents = 50_000L,
+                repaidCents = 50_000L,
+                occurredDateEpochDay = 19_675L,
+                settled = true,
+            ),
+        )
+        database.loanDao().insertLoan(
+            LoanEntity(
+                direction = LoanDirection.BORROW,
+                counterparty = "已删除",
+                principalCents = 90_000L,
+                repaidCents = 0L,
+                occurredDateEpochDay = 19_675L,
+                settled = false,
+                deletedAtEpochMillis = 1_700_000_000_000L,
+            ),
+        )
+    }
+
+    @Test
+    fun calibrationFlowValidatesUpdatesLiveBalanceAndPersistsAdjustmentRecord() = runBlocking {
+        val bankId = repository.createAccount(
+            AccountCreateDraft(
+                name = "招商银行",
+                type = AccountType.BANK_CARD,
+                initialBalance = Money.ofCents(100_000L),
+            ),
+        )
+        val bank = repository.getAccountById(bankId)!!
+        awaitState { it.assetAccounts.size == 1 }
+
+        // Open via editor shortcut
+        viewModel.openEditDialog(bank)
+        assertNotNull(awaitState { it.editor != null }.editor)
+        viewModel.openCalibrationFromEditor()
+        val openedState = awaitState { it.editor == null && it.calibration != null }
+        assertEquals("", openedState.calibration!!.targetBalanceText)
+        assertFalse(openedState.calibration!!.isTargetBalanceNegative)
+
+        // Reject zero delta
+        viewModel.updateCalibration(targetBalanceText = "1000.00")
+        assertEquals(Money.ZERO, awaitState { it.calibration?.previewDelta == Money.ZERO }.calibration!!.previewDelta)
+        viewModel.saveCalibration()
+        val zeroDeltaState = awaitState { it.calibration?.errors?.targetBalanceError != null }
+        assertEquals("目标余额与当前余额一致，无需校准", zeroDeltaState.calibration!!.errors.targetBalanceError)
+
+        // Live balance updates while dialog is open
+        database.accountDao().adjustBalance(
+            id = bankId,
+            deltaCents = 5_000L,
+            updatedAtEpochMillis = 1_700_000_005_000L,
+        )
+        val liveState = awaitState { it.calibration?.currentBalance == Money.ofCents(105_000L) }
+        assertEquals(Money.ofCents(-5_000L), liveState.calibration!!.previewDelta)
+
+        // Submit valid calibration
+        viewModel.updateCalibration(targetBalanceText = "1250.50", note = "对账盘点")
+        val previewState = awaitState { it.calibration?.previewDelta == Money.ofCents(20_050L) }
+        assertEquals(Money.ofCents(20_050L), previewState.calibration!!.previewDelta)
+
+        viewModel.saveCalibration()
+        val doneState = awaitState {
+            it.calibration == null && it.netWorthSummary.netWorth == Money.ofCents(125_050L)
+        }
+        assertEquals(Money.ofCents(125_050L), doneState.assetAccounts.single().balance)
+        assertEquals("已校准「招商银行」余额（差额 +¥200.50）", doneState.statusMessage)
+
+        val adjustmentTx = database.transactionDao().getAllForBackup().single()
+        assertEquals(TransactionType.BALANCE_ADJUSTMENT, adjustmentTx.type)
+        assertEquals(20_050L, adjustmentTx.amountCents)
+        assertEquals("对账盘点", adjustmentTx.note)
+        assertTrue(adjustmentTx.excludeFromStats)
+    }
+
+    @Test
+    fun calibrationSignSyncLiveErrorClearAndArchivedDismissalBehaveSafely() = runBlocking {
+        val bankId = repository.createAccount(
+            AccountCreateDraft(
+                name = "测试储蓄卡",
+                type = AccountType.BANK_CARD,
+                initialBalance = Money.ofCents(10_000L),
+            ),
+        )
+        val bank = repository.getAccountById(bankId)!!
+        awaitState { it.assetAccounts.size == 1 }
+
+        viewModel.openCalibrationDialog(bank)
+        // Typing "-50.25" strips '-' and flips sign chip to negative
+        viewModel.updateCalibration(targetBalanceText = "-50.25")
+        val negSynced = awaitState { it.calibration?.isTargetBalanceNegative == true }
+        assertEquals("50.25", negSynced.calibration!!.targetBalanceText)
+        assertEquals(Money.ofCents(-5_025L), negSynced.calibration!!.previewTargetBalance)
+
+        // Tapping positive chip keeps magnitude and switches to +50.25
+        viewModel.updateCalibration(isTargetBalanceNegative = false)
+        val posSynced = awaitState { it.calibration?.isTargetBalanceNegative == false }
+        assertEquals("50.25", posSynced.calibration!!.targetBalanceText)
+        assertEquals(Money.ofCents(5_025L), posSynced.calibration!!.previewTargetBalance)
+
+        // Typing "+80.00" while negative chip is active flips chip back to positive
+        viewModel.updateCalibration(isTargetBalanceNegative = true)
+        viewModel.updateCalibration(targetBalanceText = "+80.00")
+        val plusSynced = awaitState {
+            it.calibration?.targetBalanceText == "80.00" && it.calibration?.isTargetBalanceNegative == false
+        }
+        assertEquals(Money.ofCents(8_000L), plusSynced.calibration!!.previewTargetBalance)
+
+        // Zero-delta error clears automatically when underlying DB balance changes
+        viewModel.updateCalibration(targetBalanceText = "100.00")
+        viewModel.saveCalibration()
+        assertNotNull(awaitState { it.calibration?.errors?.targetBalanceError != null }.calibration)
+        database.accountDao().adjustBalance(bankId, 2_000L, 1_700_000_020_000L)
+        val clearedErrorState = awaitState {
+            it.calibration?.currentBalance == Money.ofCents(12_000L) &&
+                it.calibration?.errors?.targetBalanceError == null
+        }
+        assertEquals(Money.ofCents(-2_000L), clearedErrorState.calibration!!.previewDelta)
+
+        // Archiving the account while dialog is open dismisses dialog with clear message
+        repository.archiveAccount(bankId)
+        val archivedDismissed = awaitState { it.calibration == null && it.statusMessage != null }
+        assertEquals("该账户已归档，无法校准余额", archivedDismissed.statusMessage)
+
+        // Calling openCalibrationFromEditor on an archived account emits clear message
+        val archivedBank = repository.getAccountById(bankId)!!
+        viewModel.openEditDialog(archivedBank)
+        awaitState { it.editor != null }
+        viewModel.openCalibrationFromEditor()
+        val fromEditorArchived = awaitState {
+            it.editor == null && it.statusMessage == "已归档账户请先恢复后再校准余额"
+        }
+        assertEquals(null, fromEditorArchived.calibration)
     }
 }

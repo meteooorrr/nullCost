@@ -5,6 +5,12 @@ import com.nullcost.core.model.AccountType
 const val ASSETS_SCREEN_TAG: String = "assets_screen"
 const val ASSETS_LIST_TAG: String = "assets_list"
 const val ASSETS_ADD_FAB_TAG: String = "assets_add_fab"
+const val ASSETS_NET_WORTH_CARD_TAG: String = "assets_net_worth_card"
+const val ASSETS_NET_WORTH_VALUE_TAG: String = "assets_net_worth_value"
+const val ASSETS_TOTAL_ASSETS_VALUE_TAG: String = "assets_total_assets_value"
+const val ASSETS_TOTAL_LIABILITIES_VALUE_TAG: String = "assets_total_liabilities_value"
+const val ASSETS_EXCLUDED_ACCOUNTS_NOTE_TAG: String = "assets_excluded_accounts_note"
+const val ASSETS_ACTIVE_LOANS_NOTE_TAG: String = "assets_active_loans_note"
 const val ASSETS_ASSET_GROUP_HEADER_TAG: String = "assets_asset_group_header"
 const val ASSETS_ASSET_GROUP_TOTAL_TAG: String = "assets_asset_group_total"
 const val ASSETS_LIABILITY_GROUP_HEADER_TAG: String = "assets_liability_group_header"
@@ -18,6 +24,7 @@ const val ACCOUNT_EDITOR_BALANCE_SIGN_POSITIVE_TAG: String = "account_editor_bal
 const val ACCOUNT_EDITOR_BALANCE_SIGN_NEGATIVE_TAG: String = "account_editor_balance_sign_negative"
 const val ACCOUNT_EDITOR_READONLY_BALANCE_TAG: String = "account_editor_readonly_balance"
 const val ACCOUNT_EDITOR_READONLY_BALANCE_LABEL_TAG: String = "account_editor_readonly_balance_label"
+const val ACCOUNT_EDITOR_CALIBRATE_BUTTON_TAG: String = "account_editor_calibrate_button"
 const val ACCOUNT_EDITOR_CREDIT_LIMIT_INPUT_TAG: String = "account_editor_credit_limit_input"
 const val ACCOUNT_EDITOR_CREDIT_LIMIT_MASKED_TAG: String = "account_editor_credit_limit_masked"
 const val ACCOUNT_EDITOR_BILLING_DAY_INPUT_TAG: String = "account_editor_billing_day_input"
@@ -27,9 +34,21 @@ const val ACCOUNT_EDITOR_NOTE_INPUT_TAG: String = "account_editor_note_input"
 const val ACCOUNT_EDITOR_SAVE_BUTTON_TAG: String = "account_editor_save_button"
 const val ACCOUNT_EDITOR_CANCEL_BUTTON_TAG: String = "account_editor_cancel_button"
 
+const val BALANCE_CALIBRATION_DIALOG_TAG: String = "balance_calibration_dialog"
+const val BALANCE_CALIBRATION_CURRENT_BALANCE_TAG: String = "balance_calibration_current_balance"
+const val BALANCE_CALIBRATION_SIGN_POSITIVE_TAG: String = "balance_calibration_sign_positive"
+const val BALANCE_CALIBRATION_SIGN_NEGATIVE_TAG: String = "balance_calibration_sign_negative"
+const val BALANCE_CALIBRATION_TARGET_INPUT_TAG: String = "balance_calibration_target_input"
+const val BALANCE_CALIBRATION_DELTA_PREVIEW_TAG: String = "balance_calibration_delta_preview"
+const val BALANCE_CALIBRATION_NOTE_INPUT_TAG: String = "balance_calibration_note_input"
+const val BALANCE_CALIBRATION_CONFIRM_BUTTON_TAG: String = "balance_calibration_confirm_button"
+const val BALANCE_CALIBRATION_CANCEL_BUTTON_TAG: String = "balance_calibration_cancel_button"
+
 fun assetAccountCardTag(accountId: Long): String = "asset_account_card_$accountId"
 
 fun assetAccountBalanceTag(accountId: Long): String = "asset_account_balance_$accountId"
+
+fun assetAccountCalibrateButtonTag(accountId: Long): String = "asset_account_calibrate_$accountId"
 
 fun assetAccountEditButtonTag(accountId: Long): String = "asset_account_edit_$accountId"
 

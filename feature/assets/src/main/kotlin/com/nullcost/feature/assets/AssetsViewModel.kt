@@ -5,8 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.nullcost.core.model.Account
 import com.nullcost.core.model.AccountType
-import com.nullcost.core.model.Money
-import com.nullcost.core.model.sumOfMoney
+import com.nullcost.core.ui.MoneyMaskFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,105 +15,33 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Dialog state for creating or editing a deposit or liability account.
- */
-data class AccountEditorState(
-    val editingAccountId: Long? = null,
-    val lockedPolarityIsLiability: Boolean? = null,
-    val existingBalance: Money = Money.ZERO,
-    val name: String = "",
-    val type: AccountType = AccountType.BANK_CARD,
-    val initialBalanceText: String = "",
-    val isInitialBalanceNegative: Boolean = false,
-    val creditLimitText: String = "",
-    val billingDayText: String = "",
-    val dueDayText: String = "",
-    val includeInNetWorth: Boolean = true,
-    val colorArgb: Long = AccountTypeCatalog.specFor(AccountType.BANK_CARD).defaultColorArgb,
-    val hasCustomColor: Boolean = false,
-    val note: String = "",
-    val errors: AccountFieldErrors = AccountFieldErrors(),
-    val submitError: String? = null,
-    val isSaving: Boolean = false,
-) {
-    val isEditing: Boolean
-        get() = editingAccountId != null
-
-    val isLiability: Boolean
-        get() = lockedPolarityIsLiability ?: type.defaultIsLiability
-
-    fun toFormInput(): AccountFormInput = AccountFormInput(
-        name = name,
-        type = type,
-        initialBalanceText = initialBalanceText,
-        creditLimitText = creditLimitText,
-        billingDayText = billingDayText,
-        dueDayText = dueDayText,
-        includeInNetWorth = includeInNetWorth,
-        colorArgb = colorArgb,
-        note = note,
-        initialBalanceNegative = isInitialBalanceNegative,
-    )
-}
-
-/**
- * Immutable UI state for the Deposit & Liability Accounts management screen.
- */
-data class AssetsUiState(
-    val isLoading: Boolean = true,
-    val assetAccounts: List<Account> = emptyList(),
-    val liabilityAccounts: List<Account> = emptyList(),
-    val archivedAccounts: List<Account> = emptyList(),
-    val assetGroupTotal: Money = Money.ZERO,
-    val liabilityGroupTotal: Money = Money.ZERO,
-    val isArchivedExpanded: Boolean = false,
-    val editor: AccountEditorState? = null,
-    val pendingArchiveAccount: Account? = null,
-    val statusMessage: String? = null,
-) {
-    val hasActiveAccounts: Boolean
-        get() = assetAccounts.isNotEmpty() || liabilityAccounts.isNotEmpty()
-}
-
-private data class AssetsInteractionState(
-    val isArchivedExpanded: Boolean = false,
-    val editor: AccountEditorState? = null,
-    val pendingArchiveAccount: Account? = null,
-    val statusMessage: String? = null,
-)
-
-/**
- * ViewModel for managing deposit and liability accounts with pure-Kotlin DI.
+ * ViewModel for managing deposit/liability accounts, real-time net worth overview,
+ * and manual balance calibration with pure-Kotlin DI.
  */
 class AssetsViewModel(
     private val repository: AssetsRepository,
 ) : ViewModel() {
     private val interactionState = MutableStateFlow(AssetsInteractionState())
 
+    init {
+        viewModelScope.launch {
+            repository.observeAllAccounts().collect { allAccounts ->
+                interactionState.update { state ->
+                    reconcileCalibrationWithAccounts(state = state, allAccounts = allAccounts)
+                }
+            }
+        }
+    }
+
     val uiState: StateFlow<AssetsUiState> = combine(
         repository.observeAllAccounts(),
+        repository.observeActiveLoans(),
         interactionState,
-    ) { allAccounts, local ->
-        val activeAccounts = allAccounts.filterNot { it.archived }
-        val assetAccounts = activeAccounts.filterNot { it.isLiability }
-        val liabilityAccounts = activeAccounts.filter { it.isLiability }
-        val archivedAccounts = allAccounts.filter { it.archived }
-        val liveEditor = local.editor?.let { editor ->
-            val editingId = editor.editingAccountId
-            val liveBalance = editingId?.let { id -> allAccounts.firstOrNull { it.id == id }?.balance }
-            if (liveBalance != null) editor.copy(existingBalance = liveBalance) else editor
-        }
-        AssetsUiState(
-            isLoading = false,
-            assetAccounts = assetAccounts,
-            liabilityAccounts = liabilityAccounts,
-            archivedAccounts = archivedAccounts,
-            assetGroupTotal = assetAccounts.sumOfMoney { it.balance },
-            liabilityGroupTotal = liabilityAccounts.sumOfMoney { it.balance },
-            isArchivedExpanded = local.isArchivedExpanded,
-            editor = liveEditor,
-            pendingArchiveAccount = local.pendingArchiveAccount,
-            statusMessage = local.statusMessage,
+    ) { allAccounts, activeLoans, local ->
+        buildAssetsUiState(
+            allAccounts = allAccounts,
+            activeLoans = activeLoans,
+            local = local,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -126,6 +53,7 @@ class AssetsViewModel(
         val spec = AccountTypeCatalog.specFor(initialType)
         interactionState.update {
             it.copy(
+                calibration = null,
                 editor = AccountEditorState(
                     type = initialType,
                     colorArgb = spec.defaultColorArgb,
@@ -137,6 +65,7 @@ class AssetsViewModel(
     fun openEditDialog(account: Account) {
         interactionState.update {
             it.copy(
+                calibration = null,
                 editor = AccountEditorState(
                     editingAccountId = account.id,
                     lockedPolarityIsLiability = account.isLiability,
@@ -215,8 +144,7 @@ class AssetsViewModel(
     ) {
         interactionState.update { state ->
             val current = state.editor ?: return@update state
-            val clearedErrors = clearEditedErrors(
-                errors = current.errors,
+            val clearedErrors = current.errors.clearChanged(
                 nameChanged = name != null,
                 balanceChanged = initialBalanceText != null,
                 creditLimitChanged = creditLimitText != null,
@@ -241,47 +169,23 @@ class AssetsViewModel(
         }
     }
 
-    private fun clearEditedErrors(
-        errors: AccountFieldErrors,
-        nameChanged: Boolean,
-        balanceChanged: Boolean,
-        creditLimitChanged: Boolean,
-        billingDayChanged: Boolean,
-        dueDayChanged: Boolean,
-    ): AccountFieldErrors = errors.copy(
-        nameError = if (nameChanged) null else errors.nameError,
-        balanceError = if (balanceChanged) null else errors.balanceError,
-        creditLimitError = if (creditLimitChanged) null else errors.creditLimitError,
-        billingDayError = if (billingDayChanged) null else errors.billingDayError,
-        dueDayError = if (dueDayChanged) null else errors.dueDayError,
-    )
-
     fun saveEditor() {
         val current = interactionState.value.editor ?: return
         if (current.isSaving) return
-        val editingId = current.editingAccountId
-        if (editingId == null) {
-            saveNewAccount(current)
-        } else {
-            saveEditedAccount(editingId, current)
-        }
-    }
-
-    private fun saveNewAccount(editor: AccountEditorState) {
-        val validation = runCatching {
-            AccountFormValidator.validateForCreate(editor.toFormInput())
-        }.getOrElse { error ->
-            reportSubmitError(error.message ?: "保存账户失败")
-            return
-        }
-        when (validation) {
-            is AccountCreateValidationResult.Invalid -> {
+        when (val validation = validateEditorSubmission(current)) {
+            is AccountEditorSubmitValidation.InvalidFields -> {
                 interactionState.update { state ->
                     state.copy(editor = state.editor?.copy(errors = validation.errors, submitError = null))
                 }
             }
 
-            is AccountCreateValidationResult.Valid -> {
+            is AccountEditorSubmitValidation.Failed -> {
+                interactionState.update { state ->
+                    state.copy(editor = state.editor?.copy(isSaving = false, submitError = validation.message))
+                }
+            }
+
+            is AccountEditorSubmitValidation.Create -> {
                 interactionState.update { state ->
                     state.copy(editor = state.editor?.copy(isSaving = true, submitError = null))
                 }
@@ -295,33 +199,21 @@ class AssetsViewModel(
                                 )
                             }
                         },
-                        onFailure = { error -> reportSubmitError(error.message ?: "保存账户失败") },
+                        onFailure = { error ->
+                            interactionState.update { state ->
+                                state.copy(
+                                    editor = state.editor?.copy(
+                                        isSaving = false,
+                                        submitError = error.message ?: "保存账户失败",
+                                    ),
+                                )
+                            }
+                        },
                     )
                 }
             }
-        }
-    }
 
-    private fun saveEditedAccount(editingId: Long, editor: AccountEditorState) {
-        val expectedLiability = editor.lockedPolarityIsLiability ?: editor.type.defaultIsLiability
-        val validation = runCatching {
-            AccountFormValidator.validateForUpdate(
-                accountId = editingId,
-                expectedIsLiability = expectedLiability,
-                input = editor.toFormInput(),
-            )
-        }.getOrElse { error ->
-            reportSubmitError(error.message ?: "更新账户失败")
-            return
-        }
-        when (validation) {
-            is AccountUpdateValidationResult.Invalid -> {
-                interactionState.update { state ->
-                    state.copy(editor = state.editor?.copy(errors = validation.errors, submitError = null))
-                }
-            }
-
-            is AccountUpdateValidationResult.Valid -> {
+            is AccountEditorSubmitValidation.Update -> {
                 interactionState.update { state ->
                     state.copy(editor = state.editor?.copy(isSaving = true, submitError = null))
                 }
@@ -335,21 +227,158 @@ class AssetsViewModel(
                                 )
                             }
                         },
-                        onFailure = { error -> reportSubmitError(error.message ?: "更新账户失败") },
+                        onFailure = { error ->
+                            interactionState.update { state ->
+                                state.copy(
+                                    editor = state.editor?.copy(
+                                        isSaving = false,
+                                        submitError = error.message ?: "更新账户失败",
+                                    ),
+                                )
+                            }
+                        },
                     )
                 }
             }
         }
     }
 
-    private fun reportSubmitError(message: String) {
-        interactionState.update { state ->
-            state.copy(
-                editor = state.editor?.copy(
-                    isSaving = false,
-                    submitError = message,
+    fun openCalibrationDialog(account: Account) {
+        if (account.archived) return
+        interactionState.update {
+            it.copy(
+                editor = null,
+                calibration = BalanceCalibrationState(
+                    accountId = account.id,
+                    accountName = account.name,
+                    accountType = account.type,
+                    isLiability = account.isLiability,
+                    currentBalance = account.balance,
                 ),
             )
+        }
+    }
+
+    fun openCalibrationFromEditor() {
+        val currentEditor = interactionState.value.editor ?: return
+        if (currentEditor.isSaving) return
+        val editingId = currentEditor.editingAccountId ?: return
+        val stateSnapshot = uiState.value
+        val activeAccount = (stateSnapshot.assetAccounts + stateSnapshot.liabilityAccounts)
+            .firstOrNull { it.id == editingId }
+        if (activeAccount != null) {
+            openCalibrationDialog(activeAccount)
+        } else {
+            val isArchived = stateSnapshot.archivedAccounts.any { it.id == editingId }
+            interactionState.update {
+                it.copy(
+                    editor = null,
+                    statusMessage = if (isArchived) {
+                        "已归档账户请先恢复后再校准余额"
+                    } else {
+                        "未找到指定账户，无法校准余额"
+                    },
+                )
+            }
+        }
+    }
+
+    fun dismissCalibration() {
+        interactionState.update { state ->
+            if (state.calibration?.isSaving == true) state else state.copy(calibration = null)
+        }
+    }
+
+    fun updateCalibration(
+        targetBalanceText: String? = null,
+        isTargetBalanceNegative: Boolean? = null,
+        note: String? = null,
+    ) {
+        interactionState.update { state ->
+            val current = state.calibration ?: return@update state
+            val targetChanged = targetBalanceText != null || isTargetBalanceNegative != null
+            val (resolvedText, resolvedNegative) = normalizeCalibrationInput(
+                current = current,
+                targetBalanceText = targetBalanceText,
+                isTargetBalanceNegative = isTargetBalanceNegative,
+            )
+            state.copy(
+                calibration = current.copy(
+                    targetBalanceText = resolvedText,
+                    isTargetBalanceNegative = resolvedNegative,
+                    note = note ?: current.note,
+                    errors = current.errors.copy(
+                        targetBalanceError = if (targetChanged) null else current.errors.targetBalanceError,
+                        noteError = if (note != null) null else current.errors.noteError,
+                    ),
+                    submitError = null,
+                ),
+            )
+        }
+    }
+
+    fun saveCalibration() {
+        val local = interactionState.value.calibration ?: return
+        if (local.isSaving) return
+        val live = uiState.value.calibration?.takeIf { it.accountId == local.accountId }
+        val effective = local.copy(
+            accountName = live?.accountName ?: local.accountName,
+            accountType = live?.accountType ?: local.accountType,
+            isLiability = live?.isLiability ?: local.isLiability,
+            currentBalance = live?.currentBalance ?: local.currentBalance,
+        )
+        when (val validation = BalanceCalibrationFormValidator.validate(effective.toFormInput())) {
+            is BalanceCalibrationValidationResult.Invalid -> {
+                interactionState.update { state ->
+                    state.copy(
+                        calibration = state.calibration?.copy(
+                            errors = validation.errors,
+                            submitError = null,
+                        ),
+                    )
+                }
+            }
+
+            is BalanceCalibrationValidationResult.Valid -> {
+                var acquired = false
+                interactionState.update { state ->
+                    val current = state.calibration
+                    if (current == null || current.isSaving || current.accountId != effective.accountId) {
+                        state
+                    } else {
+                        acquired = true
+                        state.copy(calibration = current.copy(isSaving = true, submitError = null))
+                    }
+                }
+                if (!acquired) return
+                viewModelScope.launch {
+                    runCatching { repository.calibrateAccountBalance(validation.draft) }.fold(
+                        onSuccess = { outcome ->
+                            val formattedDelta = outcome.delta.formatYuan(
+                                showSign = true,
+                                currencySymbol = MoneyMaskFormatter.DEFAULT_CURRENCY_SYMBOL,
+                                withGrouping = true,
+                            )
+                            interactionState.update {
+                                it.copy(
+                                    calibration = null,
+                                    statusMessage = "已校准「${effective.accountName}」余额（差额 $formattedDelta）",
+                                )
+                            }
+                        },
+                        onFailure = { error ->
+                            interactionState.update { state ->
+                                state.copy(
+                                    calibration = state.calibration?.copy(
+                                        isSaving = false,
+                                        submitError = error.message ?: "余额校准失败",
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 
