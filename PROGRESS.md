@@ -4,8 +4,8 @@
 
 ## Current Snapshot
 - **Active Milestone**: `M1` — 核心数据模型、数据库与日常记账闭环（`M0` 已全部完成）
-- **Overall Progress**: `4 / 31` items passing (`H-001`, `H-002`, `F-001`, `F-002` passed; `F-003`..`F-029` pending)
-- **Last Verified Gate**: `fast-gate.ps1 -Module :core:database` & full `fast-gate.ps1` (PASS, 10 modules + 6 guards + ktlint + detekt + JVM/Robolectric tests)
+- **Overall Progress**: `5 / 31` items passing (`H-001`, `H-002`, `F-001`, `F-002`, `F-003` passed; `F-004`..`F-029` pending)
+- **Last Verified Gate**: `fast-gate.ps1 -Module :core:ui`, full `fast-gate.ps1`, & `slow-gate.ps1 -ApkOnly` (PASS, 10 modules + 6 guards + ktlint + detekt + JVM/Robolectric Compose UI tests + APK zero-network audit)
 - **Current Blocker**: None
 
 ## Environment Readiness
@@ -17,10 +17,11 @@
 - **Emulator (`nullcost_api35_atd`)**: Installed & verified in `E:\Android\avd\nullcost_api35_atd.avd` (WHPX + hardware GPU `auto`, `1080×2400 @ 420dpi`, `4G RAM`; GUI launcher codified in `scripts/start-emulator.ps1` with automatic `aosp_atd` HWUI display fix)
 
 ## Next Recommended Action
-1. Continue `M1` strictly one-by-one with **`F-003`** (`:core:ui`: Material 3 theme, money formatting, and eye-toggle privacy mask components).
-2. Read `core/ui/AGENTS.md` before coding `F-003`.
+1. Continue `M1` strictly one-by-one with **`F-004`** (`:feature:settings`: custom first-level quick categories with built-in seed data and tag management).
+2. Read `feature/settings/AGENTS.md` before coding `F-004`.
 
 ## Session Log
+- `2026-12-24`: Completed **`F-003`** (`:core:ui`) — built minimalist Material 3 light/dark `NullCostTheme` (`NullCostLightColorScheme`, `NullCostDarkColorScheme`, semantic finance `NullCostExtendedColors`, tabular-numeral `NullCostTypography`, `NullCostShapes`, `NullCostSpacing`), global privacy hide-amount state (`PrivacyMaskController`, `LocalHideAmounts`, `ProvidePrivacyMask`, `rememberPrivacyMaskController`, `PrivacyEyeToggleButton`), unified `MoneyMaskFormatter` / `MoneyText` / `TransactionAmountText` (masking to `****`), reusable components (`DailySummaryBar`, `CategoryIconCatalog`, `CategoryIconBadge`, `EmptyStateView`, `ConfirmActionDialog`), and 12 JVM + Robolectric Compose UI tests; passed targeted `:core:ui` fast gate, full `fast-gate.ps1`, and `slow-gate.ps1 -ApkOnly`.
 - `2026-12-24`: Completed **`F-002`** (`:core:database`) — implemented `NullCostDatabase` (V1, `exportSchema = true`, exported `schemas/.../1.json`), explicit `NullCostMigrations` registry and `NullCostDatabaseFactory` (zero destructive migration), all 11 Room entities with indices/foreign keys, enum `NullCostTypeConverters`, 9 DAOs (`TransactionDao`, `TransactionSummaryDao`, `CategoryDao`, `TagDao`, `AccountDao`, `SavingsPlanDao`, `LoanDao`, `CorrectionRuleDao`, `ImportBatchDao`) + domain mappers, and Robolectric in-memory tests verifying CRUD, soft-delete/restore/recycle-bin purge guards, and exact SQL integer-cent aggregation matching `LedgerCalculator`; passed targeted and full `fast-gate.ps1`.
 - `2026-12-24`: Completed **`F-001`** (`:core:model`) — expanded exact integer-cent `Money` value class (overflow-safe arithmetic, grouping/currency formatting, exact pure-integer `parseYuan`, `Long.MIN_VALUE` boundary safety), implemented all core `@Serializable` pure-JVM domain models (`Transaction`, `TransactionType`, `Category`, `Tag`, `Account`, `AccountType`, `SavingsPlan`, `LoanRecord`, `LoanRepayment`, `CorrectionRule`, `ImportBatch`) and `LedgerCalculator` calculation primitives with full JVM unit tests; passed targeted and full `fast-gate.ps1`.
 - `2026-12-23`: Completed **M0 (`H-001` & `H-002`)** — landed full I-T-E-S-F harness (`AGENTS.md`, `PROGRESS.md`, `feature_list.json`, `init.ps1`/`init.sh`, `scripts/`, `.githooks/`, `docs/`), bootstrapped Gradle 8.11.1 Wrapper and 10-module DAG with per-module `AGENTS.md`, passed full fast gate and binary APK zero-network audit.
