@@ -12,16 +12,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -31,6 +34,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nullcost.core.model.Account
+import com.nullcost.core.model.LoanDirection
+import com.nullcost.core.model.LoanRecord
 import com.nullcost.core.model.Money
 import com.nullcost.core.model.SavingsPlan
 import com.nullcost.core.ui.NullCostTheme
@@ -57,6 +62,16 @@ fun AssetsScreen(
     onRequestArchiveSavingsPlan: (SavingsPlan) -> Unit = {},
     onRestoreSavingsPlan: (SavingsPlan) -> Unit = {},
     onToggleArchivedSavingsPlans: () -> Unit = {},
+    loanUiState: LoanUiState = LoanUiState(isLoading = false),
+    onSelectLoanFilter: (LoanDirectionFilter) -> Unit = {},
+    onAddLoan: () -> Unit = {},
+    onRepayLoan: (LoanRecord) -> Unit = {},
+    onOpenLoanDetail: (Long) -> Unit = {},
+    onEditLoan: (LoanRecord) -> Unit = {},
+    onRequestDeleteLoan: (LoanRecord) -> Unit = {},
+    onRestoreLoan: (LoanRecord) -> Unit = {},
+    onToggleSettledLoans: () -> Unit = {},
+    onToggleDeletedLoans: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier
@@ -69,11 +84,14 @@ fun AssetsScreen(
             )
         },
         floatingActionButton = {
-            AssetsFloatingActionButton(
-                selectedTab = selectedTab,
-                onAddAccount = onAddAccount,
-                onAddSavingsPlan = onAddSavingsPlan,
-            )
+            if (!uiState.isLoading) {
+                AssetsFloatingActionButton(
+                    selectedTab = selectedTab,
+                    onAddAccount = onAddAccount,
+                    onAddSavingsPlan = onAddSavingsPlan,
+                    onAddLoan = onAddLoan,
+                )
+            }
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { innerPadding ->
@@ -89,6 +107,7 @@ fun AssetsScreen(
                 selectedTab = selectedTab,
                 onSelectTab = onSelectTab,
                 savingsPlanUiState = savingsPlanUiState,
+                loanUiState = loanUiState,
                 onAddAccount = onAddAccount,
                 onCalibrateAccount = onCalibrateAccount,
                 onEditAccount = onEditAccount,
@@ -100,6 +119,17 @@ fun AssetsScreen(
                 onRequestArchiveSavingsPlan = onRequestArchiveSavingsPlan,
                 onRestoreSavingsPlan = onRestoreSavingsPlan,
                 onToggleArchivedSavingsPlans = onToggleArchivedSavingsPlans,
+                loanActions = LoanTabActions(
+                    onSelectFilter = onSelectLoanFilter,
+                    onAddLoan = onAddLoan,
+                    onRepayLoan = onRepayLoan,
+                    onOpenLoanDetail = onOpenLoanDetail,
+                    onEditLoan = onEditLoan,
+                    onRequestDeleteLoan = onRequestDeleteLoan,
+                    onRestoreLoan = onRestoreLoan,
+                    onToggleSettledLoans = onToggleSettledLoans,
+                    onToggleDeletedLoans = onToggleDeletedLoans,
+                ),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
@@ -113,20 +143,28 @@ private fun AssetsFloatingActionButton(
     selectedTab: AssetsTab,
     onAddAccount: () -> Unit,
     onAddSavingsPlan: () -> Unit,
+    onAddLoan: () -> Unit,
 ) {
-    if (selectedTab == AssetsTab.ACCOUNTS) {
-        ExtendedFloatingActionButton(
+    when (selectedTab) {
+        AssetsTab.ACCOUNTS -> ExtendedFloatingActionButton(
             onClick = onAddAccount,
             icon = { Icon(imageVector = Icons.Outlined.Add, contentDescription = null) },
             text = { Text(text = "新增账户") },
             modifier = Modifier.testTag(ASSETS_ADD_FAB_TAG),
         )
-    } else {
-        ExtendedFloatingActionButton(
+
+        AssetsTab.SAVINGS_PLANS -> ExtendedFloatingActionButton(
             onClick = onAddSavingsPlan,
             icon = { Icon(imageVector = Icons.Outlined.Add, contentDescription = null) },
             text = { Text(text = "新建计划") },
             modifier = Modifier.testTag(SAVINGS_PLAN_ADD_FAB_TAG),
+        )
+
+        AssetsTab.LOANS -> ExtendedFloatingActionButton(
+            onClick = onAddLoan,
+            icon = { Icon(imageVector = Icons.Outlined.Add, contentDescription = null) },
+            text = { Text(text = "记一笔借支") },
+            modifier = Modifier.testTag(LOAN_ADD_FAB_TAG),
         )
     }
 }
@@ -137,6 +175,7 @@ private fun AssetsContentList(
     selectedTab: AssetsTab,
     onSelectTab: (AssetsTab) -> Unit,
     savingsPlanUiState: SavingsPlanUiState,
+    loanUiState: LoanUiState,
     onAddAccount: () -> Unit,
     onCalibrateAccount: (Account) -> Unit,
     onEditAccount: (Account) -> Unit,
@@ -148,6 +187,7 @@ private fun AssetsContentList(
     onRequestArchiveSavingsPlan: (SavingsPlan) -> Unit,
     onRestoreSavingsPlan: (SavingsPlan) -> Unit,
     onToggleArchivedSavingsPlans: () -> Unit,
+    loanActions: LoanTabActions,
     modifier: Modifier = Modifier,
 ) {
     val spacing = NullCostTheme.spacing
@@ -172,13 +212,12 @@ private fun AssetsContentList(
         item(key = "assets_tab_switcher") {
             AssetsSectionTabSwitcher(
                 selectedTab = selectedTab,
-                activePlanCount = savingsPlanUiState.activePlans.size,
                 onSelectTab = onSelectTab,
             )
         }
 
-        if (selectedTab == AssetsTab.ACCOUNTS) {
-            accountTabItems(
+        when (selectedTab) {
+            AssetsTab.ACCOUNTS -> accountTabItems(
                 uiState = uiState,
                 topSpacing = spacing.sm,
                 actions = AccountTabActions(
@@ -188,10 +227,11 @@ private fun AssetsContentList(
                     onRequestArchiveAccount = onRequestArchiveAccount,
                     onRestoreAccount = onRestoreAccount,
                     onToggleArchivedSection = onToggleArchivedSection,
+                    onOpenLoansTab = { onSelectTab(AssetsTab.LOANS) },
                 ),
             )
-        } else {
-            savingsPlanTabItems(
+
+            AssetsTab.SAVINGS_PLANS -> savingsPlanTabItems(
                 savingsPlanUiState = savingsPlanUiState,
                 topSpacing = spacing.sm,
                 onAddSavingsPlan = onAddSavingsPlan,
@@ -199,6 +239,12 @@ private fun AssetsContentList(
                 onRequestArchiveSavingsPlan = onRequestArchiveSavingsPlan,
                 onRestoreSavingsPlan = onRestoreSavingsPlan,
                 onToggleArchivedSavingsPlans = onToggleArchivedSavingsPlans,
+            )
+
+            AssetsTab.LOANS -> loanTabItems(
+                loanUiState = loanUiState,
+                topSpacing = spacing.sm,
+                actions = loanActions,
             )
         }
     }
@@ -208,23 +254,23 @@ private fun AssetsContentList(
 @Composable
 private fun AssetsSectionTabSwitcher(
     selectedTab: AssetsTab,
-    activePlanCount: Int,
     onSelectTab: (AssetsTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val plansLabel = if (activePlanCount > 0) "存款计划 ($activePlanCount)" else "存款计划"
     SingleChoiceSegmentedButtonRow(
         modifier = modifier.fillMaxWidth(),
     ) {
         SegmentedButton(
             selected = selectedTab == AssetsTab.ACCOUNTS,
             onClick = { onSelectTab(AssetsTab.ACCOUNTS) },
-            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+            icon = {},
+            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
             modifier = Modifier.testTag(ASSETS_TAB_ACCOUNTS_TAG),
             label = {
                 Text(
                     text = "账户明细",
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             },
@@ -232,12 +278,29 @@ private fun AssetsSectionTabSwitcher(
         SegmentedButton(
             selected = selectedTab == AssetsTab.SAVINGS_PLANS,
             onClick = { onSelectTab(AssetsTab.SAVINGS_PLANS) },
-            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+            icon = {},
+            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
             modifier = Modifier.testTag(ASSETS_TAB_SAVINGS_PLANS_TAG),
             label = {
                 Text(
-                    text = plansLabel,
+                    text = "存款计划",
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+        )
+        SegmentedButton(
+            selected = selectedTab == AssetsTab.LOANS,
+            onClick = { onSelectTab(AssetsTab.LOANS) },
+            icon = {},
+            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+            modifier = Modifier.testTag(ASSETS_TAB_LOANS_TAG),
+            label = {
+                Text(
+                    text = "借支台账",
+                    maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             },
@@ -271,6 +334,28 @@ private fun LazyListScope.accountTabItems(
         onRequestArchiveAccount = actions.onRequestArchiveAccount,
     )
 
+    if (uiState.unsettledLendCount > 0) {
+        if (uiState.assetAccounts.isEmpty()) {
+            item(key = "loan_only_asset_header") {
+                AccountGroupHeader(
+                    title = "资产明细",
+                    total = uiState.unsettledLendTotal,
+                    isLiability = false,
+                    headerTag = ASSETS_LOAN_ONLY_ASSET_HEADER_TAG,
+                    totalTag = ASSETS_LOAN_ONLY_ASSET_TOTAL_TAG,
+                )
+            }
+        }
+        item(key = "unsettled_lend_detail_card") {
+            UnsettledLoanDetailCard(
+                direction = LoanDirection.LEND,
+                count = uiState.unsettledLendCount,
+                totalRemaining = uiState.unsettledLendTotal,
+                onClick = actions.onOpenLoansTab,
+            )
+        }
+    }
+
     activeAccountGroupItems(
         accounts = uiState.liabilityAccounts,
         total = uiState.liabilityGroupTotal,
@@ -280,6 +365,28 @@ private fun LazyListScope.accountTabItems(
         onRequestArchiveAccount = actions.onRequestArchiveAccount,
     )
 
+    if (uiState.unsettledBorrowCount > 0) {
+        if (uiState.liabilityAccounts.isEmpty()) {
+            item(key = "loan_only_liability_header") {
+                AccountGroupHeader(
+                    title = "负债明细",
+                    total = uiState.unsettledBorrowTotal,
+                    isLiability = true,
+                    headerTag = ASSETS_LOAN_ONLY_LIABILITY_HEADER_TAG,
+                    totalTag = ASSETS_LOAN_ONLY_LIABILITY_TOTAL_TAG,
+                )
+            }
+        }
+        item(key = "unsettled_borrow_detail_card") {
+            UnsettledLoanDetailCard(
+                direction = LoanDirection.BORROW,
+                count = uiState.unsettledBorrowCount,
+                totalRemaining = uiState.unsettledBorrowTotal,
+                onClick = actions.onOpenLoansTab,
+            )
+        }
+    }
+
     archivedAccountsSection(
         archivedAccounts = uiState.archivedAccounts,
         expanded = uiState.isArchivedExpanded,
@@ -287,6 +394,181 @@ private fun LazyListScope.accountTabItems(
         onToggle = actions.onToggleArchivedSection,
         onRestoreAccount = actions.onRestoreAccount,
     )
+}
+
+private fun LazyListScope.loanTabItems(
+    loanUiState: LoanUiState,
+    topSpacing: Dp,
+    actions: LoanTabActions,
+) {
+    item(key = "loan_summary_card") {
+        LoanSummaryCard(
+            unsettledLendTotal = loanUiState.unsettledLendTotal,
+            unsettledLendCount = loanUiState.unsettledLendLoans.size,
+            unsettledBorrowTotal = loanUiState.unsettledBorrowTotal,
+            unsettledBorrowCount = loanUiState.unsettledBorrowLoans.size,
+        )
+    }
+
+    item(key = "loan_direction_filter") {
+        LoanDirectionFilterRow(
+            selectedFilter = loanUiState.filter,
+            onSelectFilter = actions.onSelectFilter,
+        )
+    }
+
+    if (!loanUiState.isLoading && !loanUiState.hasAnyActiveUnsettledLoans) {
+        item(key = "loans_empty_state") {
+            EmptyStateView(
+                title = "暂无未结清借支",
+                description = "拆分记录借出（别人欠我）与借入（我欠别人），支持分次还款核销与账户资金联动",
+                icon = Icons.Outlined.Handshake,
+                actionLabel = "记一笔借支",
+                onActionClick = actions.onAddLoan,
+            )
+        }
+    } else if (!loanUiState.isLoading && !loanUiState.hasVisibleUnsettledLoans) {
+        item(key = "loans_filter_empty") {
+            val emptyLabel = when (loanUiState.filter) {
+                LoanDirectionFilter.LEND -> "当前筛选下暂无未结清借出记录"
+                LoanDirectionFilter.BORROW -> "当前筛选下暂无未结清借入记录"
+                LoanDirectionFilter.ALL -> "暂无未结清借支"
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Text(
+                    text = emptyLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(NullCostTheme.spacing.md),
+                )
+            }
+        }
+    }
+
+    unsettledLoansSection(
+        title = "借出 · 别人欠我 (${loanUiState.visibleUnsettledLendLoans.size})",
+        headerTag = LOAN_LEND_SECTION_HEADER_TAG,
+        loans = loanUiState.visibleUnsettledLendLoans,
+        keyPrefix = "unsettled_lend",
+        actions = actions,
+    )
+
+    unsettledLoansSection(
+        title = "借入 · 我欠别人 (${loanUiState.visibleUnsettledBorrowLoans.size})",
+        headerTag = LOAN_BORROW_SECTION_HEADER_TAG,
+        loans = loanUiState.visibleUnsettledBorrowLoans,
+        keyPrefix = "unsettled_borrow",
+        actions = actions,
+    )
+
+    settledLoansSection(
+        settledLoans = loanUiState.visibleSettledLoans,
+        expanded = loanUiState.isSettledExpanded,
+        topSpacing = topSpacing,
+        actions = actions,
+    )
+
+    deletedLoansSection(
+        deletedLoans = loanUiState.deletedLoans,
+        expanded = loanUiState.isDeletedExpanded,
+        topSpacing = topSpacing,
+        onToggle = actions.onToggleDeletedLoans,
+        onRestoreLoan = actions.onRestoreLoan,
+    )
+}
+
+private fun LazyListScope.settledLoansSection(
+    settledLoans: List<LoanItemUiModel>,
+    expanded: Boolean,
+    topSpacing: Dp,
+    actions: LoanTabActions,
+) {
+    if (settledLoans.isEmpty()) return
+    item(key = "settled_loans_header") {
+        LoanCollapsibleSectionHeader(
+            title = "已结清借支 (${settledLoans.size})",
+            expanded = expanded,
+            tag = LOAN_SETTLED_TOGGLE_TAG,
+            onToggle = actions.onToggleSettledLoans,
+            modifier = Modifier.padding(top = topSpacing),
+        )
+    }
+    if (expanded) {
+        items(
+            items = settledLoans,
+            key = { "settled_loan_${it.loan.id}" },
+        ) { item ->
+            LoanCard(
+                item = item,
+                onRepay = {},
+                onOpenDetail = { actions.onOpenLoanDetail(item.loan.id) },
+                onEdit = { actions.onEditLoan(item.loan) },
+                onDelete = { actions.onRequestDeleteLoan(item.loan) },
+            )
+        }
+    }
+}
+
+private fun LazyListScope.deletedLoansSection(
+    deletedLoans: List<LoanItemUiModel>,
+    expanded: Boolean,
+    topSpacing: Dp,
+    onToggle: () -> Unit,
+    onRestoreLoan: (LoanRecord) -> Unit,
+) {
+    if (deletedLoans.isEmpty()) return
+    item(key = "deleted_loans_header") {
+        LoanCollapsibleSectionHeader(
+            title = "已移除借支 (${deletedLoans.size})",
+            expanded = expanded,
+            tag = LOAN_DELETED_TOGGLE_TAG,
+            onToggle = onToggle,
+            modifier = Modifier.padding(top = topSpacing),
+        )
+    }
+    if (expanded) {
+        items(
+            items = deletedLoans,
+            key = { "deleted_loan_${it.loan.id}" },
+        ) { item ->
+            DeletedLoanCard(
+                item = item,
+                onRestore = { onRestoreLoan(item.loan) },
+            )
+        }
+    }
+}
+
+private fun LazyListScope.unsettledLoansSection(
+    title: String,
+    headerTag: String,
+    loans: List<LoanItemUiModel>,
+    keyPrefix: String,
+    actions: LoanTabActions,
+) {
+    if (loans.isEmpty()) return
+    item(key = "${keyPrefix}_header") {
+        LoanSectionHeader(
+            title = title,
+            tag = headerTag,
+        )
+    }
+    items(
+        items = loans,
+        key = { "${keyPrefix}_${it.loan.id}" },
+    ) { item ->
+        LoanCard(
+            item = item,
+            onRepay = { actions.onRepayLoan(item.loan) },
+            onOpenDetail = { actions.onOpenLoanDetail(item.loan.id) },
+            onEdit = { actions.onEditLoan(item.loan) },
+            onDelete = { actions.onRequestDeleteLoan(item.loan) },
+        )
+    }
 }
 
 private fun LazyListScope.savingsPlanTabItems(

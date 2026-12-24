@@ -90,6 +90,9 @@ class AssetsRepository(
     internal fun createSavingsPlanRepository(): SavingsPlanRepository =
         SavingsPlanRepository(database = database, clock = clock)
 
+    internal fun createLoanRepository(): LoanRepository =
+        LoanRepository(database = database, clock = clock)
+
     fun observeAllAccounts(): Flow<List<Account>> =
         accountDao.observeAll().map { entities -> entities.map { it.toDomain() } }
 

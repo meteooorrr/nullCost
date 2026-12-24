@@ -11,6 +11,7 @@ import com.nullcost.core.model.LoanDirection
 import kotlinx.coroutines.flow.Flow
 
 @Dao
+@Suppress("TooManyFunctions")
 interface LoanDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertLoan(entity: LoanEntity): Long
@@ -38,6 +39,15 @@ interface LoanDao {
         """,
     )
     fun observeActiveLoansByDirection(direction: LoanDirection): Flow<List<LoanEntity>>
+
+    @Query(
+        """
+        SELECT * FROM loans
+        WHERE deletedAtEpochMillis IS NOT NULL
+        ORDER BY deletedAtEpochMillis DESC, id DESC
+        """,
+    )
+    fun observeDeletedLoans(): Flow<List<LoanEntity>>
 
     @Query("SELECT * FROM loans ORDER BY id ASC")
     suspend fun getAllLoansForBackup(): List<LoanEntity>
@@ -90,6 +100,14 @@ interface LoanDao {
     )
     suspend fun getRepaymentsForLoan(loanId: Long): List<LoanRepaymentEntity>
 
+    @Query(
+        """
+        SELECT * FROM loan_repayments
+        ORDER BY repaidDateEpochDay DESC, id DESC
+        """,
+    )
+    fun observeAllRepayments(): Flow<List<LoanRepaymentEntity>>
+
     @Query("SELECT * FROM loan_repayments ORDER BY id ASC")
     suspend fun getAllRepaymentsForBackup(): List<LoanRepaymentEntity>
 
@@ -99,7 +117,7 @@ interface LoanDao {
         SET repaidCents = :repaidCents,
             settled = :settled,
             updatedAtEpochMillis = :updatedAtEpochMillis
-        WHERE id = :id
+        WHERE id = :id AND deletedAtEpochMillis IS NULL AND settled = 0
         """,
     )
     suspend fun updateLoanRepaymentTotals(

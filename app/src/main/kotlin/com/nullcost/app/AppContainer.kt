@@ -6,6 +6,7 @@ import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.NullCostDatabaseFactory
 import com.nullcost.core.storage.StorageDirectorySpec
 import com.nullcost.feature.assets.AssetsRepository
+import com.nullcost.feature.assets.LoanRepository
 import com.nullcost.feature.assets.SavingsPlanRepository
 import com.nullcost.feature.ledger.LedgerRepository
 import com.nullcost.feature.settings.CategoryTagRepository
@@ -38,6 +39,10 @@ class AppContainer(
 
     val savingsPlanRepository: SavingsPlanRepository by lazy {
         SavingsPlanRepository(database = database)
+    }
+
+    val loanRepository: LoanRepository by lazy {
+        LoanRepository(database = database)
     }
 
     val categoryTagRepository: CategoryTagRepository by lazy {

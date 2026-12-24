@@ -7,11 +7,14 @@ import com.nullcost.core.database.NullCostDatabaseFactory
 import com.nullcost.core.model.AccountType
 import com.nullcost.core.model.CategoryType
 import com.nullcost.core.model.LedgerCalculator
+import com.nullcost.core.model.LoanDirection
 import com.nullcost.core.model.Money
 import com.nullcost.core.model.TransactionType
 import com.nullcost.feature.assets.AccountCreateDraft
 import com.nullcost.feature.assets.BalanceCalibrationDraft
 import com.nullcost.feature.assets.BalanceCalibrationResult
+import com.nullcost.feature.assets.LoanCreateDraft
+import com.nullcost.feature.assets.LoanRepaymentDraft
 import com.nullcost.feature.assets.SavingsPlanCreateDraft
 import com.nullcost.feature.ledger.LedgerHomeViewModel
 import com.nullcost.feature.ledger.QuickTransactionDraft
@@ -248,6 +251,82 @@ class AppContainerTest {
             )
             assertEquals(Money.ofYuan(13_000L), afterArchive.currentSaved)
             assertEquals(Money.ofYuan(12_000L), afterArchive.remainingAmount)
+        } finally {
+            inMemoryDb.close()
+        }
+    }
+
+    @Test
+    fun loanRepositoryIntegratesWithAssetsAccountsAndNetWorthOnSharedDatabase() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inMemoryDb = NullCostDatabaseFactory.createInMemory(context, allowMainThreadQueries = true)
+        try {
+            val container = AppContainer(appContext = context, databaseOverride = inMemoryDb)
+            val today = LocalDate.of(2026, 6, 15).toEpochDay()
+            val bankId = container.assetsRepository.createAccount(
+                AccountCreateDraft(
+                    name = "工资储蓄卡",
+                    type = AccountType.BANK_CARD,
+                    initialBalance = Money.ofYuan(10_000L),
+                ),
+            )
+
+            // Lend 2,000 linked to bankId -> bank 8,000 + lend receivable 2,000 = 10,000 net worth
+            val lendId = container.loanRepository.createLoan(
+                LoanCreateDraft(
+                    direction = LoanDirection.LEND,
+                    counterparty = "同事小周",
+                    principal = Money.ofYuan(2_000L),
+                    occurredDateEpochDay = today,
+                    accountId = bankId,
+                ),
+            )
+            // Borrow 500 without linkage -> liability +500 -> net worth 9,500
+            container.loanRepository.createLoan(
+                LoanCreateDraft(
+                    direction = LoanDirection.BORROW,
+                    counterparty = "朋友老陈",
+                    principal = Money.ofYuan(500L),
+                    occurredDateEpochDay = today,
+                ),
+            )
+
+            assertEquals(Money.ofYuan(8_000L), container.assetsRepository.getAccountById(bankId)!!.balance)
+            val midNetWorth = LedgerCalculator.calculateNetWorth(
+                accounts = container.assetsRepository.observeAllAccounts().first(),
+                loans = container.assetsRepository.observeActiveLoans().first(),
+            )
+            assertEquals(Money.ofYuan(10_000L), midNetWorth.totalAssets)
+            assertEquals(Money.ofYuan(500L), midNetWorth.totalLiabilities)
+            assertEquals(Money.ofYuan(9_500L), midNetWorth.netWorth)
+
+            // Partial + final repayment restores bank balance to 10,000 and marks loan settled
+            container.loanRepository.recordRepayment(
+                LoanRepaymentDraft(
+                    loanId = lendId,
+                    amount = Money.ofYuan(800L),
+                    repaidDateEpochDay = today + 3L,
+                    accountId = bankId,
+                ),
+            )
+            val finalOutcome = container.loanRepository.recordRepayment(
+                LoanRepaymentDraft(
+                    loanId = lendId,
+                    settleInFull = true,
+                    repaidDateEpochDay = today + 7L,
+                    accountId = bankId,
+                ),
+            )
+            assertTrue(finalOutcome.settled)
+            assertEquals(Money.ofYuan(10_000L), container.assetsRepository.getAccountById(bankId)!!.balance)
+
+            val endNetWorth = LedgerCalculator.calculateNetWorth(
+                accounts = container.assetsRepository.observeAllAccounts().first(),
+                loans = container.assetsRepository.observeActiveLoans().first(),
+            )
+            assertEquals(Money.ofYuan(10_000L), endNetWorth.totalAssets)
+            assertEquals(Money.ofYuan(500L), endNetWorth.totalLiabilities)
+            assertEquals(Money.ofYuan(9_500L), endNetWorth.netWorth)
         } finally {
             inMemoryDb.close()
         }

@@ -56,5 +56,12 @@ class AssetsRouteTest {
                 hideAmounts = true,
             ),
         )
+        assertEquals(
+            "已核销「张三」****（剩余 ****）",
+            maskAssetsStatusMessageIfHidden(
+                "已核销「张三」¥500.00（剩余 ¥1,000.00）",
+                hideAmounts = true,
+            ),
+        )
     }
 }

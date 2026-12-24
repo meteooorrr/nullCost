@@ -31,6 +31,7 @@ private val ASSETS_STATUS_AMOUNT_REGEX: Regex = Regex("[+-]?[¥￥]\\s*[+-]?[0-9
 fun AssetsRoute(
     repository: AssetsRepository? = null,
     savingsPlanRepository: SavingsPlanRepository? = null,
+    loanRepository: LoanRepository? = null,
     todayEpochDayProvider: () -> Long = { LocalDate.now().toEpochDay() },
     modifier: Modifier = Modifier,
 ) {
@@ -42,6 +43,9 @@ fun AssetsRoute(
     val resolvedSavingsPlanRepository = remember(repository, savingsPlanRepository) {
         savingsPlanRepository ?: repository.createSavingsPlanRepository()
     }
+    val resolvedLoanRepository = remember(repository, loanRepository) {
+        loanRepository ?: repository.createLoanRepository()
+    }
     val viewModel: AssetsViewModel = viewModel(
         factory = AssetsViewModel.factory(repository),
     )
@@ -51,8 +55,15 @@ fun AssetsRoute(
             todayEpochDayProvider = todayEpochDayProvider,
         ),
     )
+    val loanViewModel: LoanViewModel = viewModel(
+        factory = LoanViewModel.factory(
+            repository = resolvedLoanRepository,
+            todayEpochDayProvider = todayEpochDayProvider,
+        ),
+    )
     val uiState by viewModel.uiState.collectAsState()
     val savingsPlanUiState by savingsPlanViewModel.uiState.collectAsState()
+    val loanUiState by loanViewModel.uiState.collectAsState()
     var selectedTab by rememberSaveable { mutableStateOf(AssetsTab.ACCOUNTS) }
     val snackbarHostState = remember { SnackbarHostState() }
     AssetsSnackbarEffects(
@@ -63,8 +74,40 @@ fun AssetsRoute(
         savingsPlanStatusMessage = savingsPlanUiState.statusMessage,
         savingsPlanStatusMessageId = savingsPlanUiState.statusMessageId,
         onClearSavingsPlanStatus = { id -> savingsPlanViewModel.clearStatusMessage(id) },
+        loanStatusMessage = loanUiState.statusMessage,
+        loanStatusMessageId = loanUiState.statusMessageId,
+        onClearLoanStatus = { id -> loanViewModel.clearStatusMessage(id) },
     )
 
+    AssetsRouteScaffold(
+        uiState = uiState,
+        savingsPlanUiState = savingsPlanUiState,
+        loanUiState = loanUiState,
+        selectedTab = selectedTab,
+        onSelectTab = { selectedTab = it },
+        snackbarHostState = snackbarHostState,
+        todayEpochDayProvider = todayEpochDayProvider,
+        viewModel = viewModel,
+        savingsPlanViewModel = savingsPlanViewModel,
+        loanViewModel = loanViewModel,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun AssetsRouteScaffold(
+    uiState: AssetsUiState,
+    savingsPlanUiState: SavingsPlanUiState,
+    loanUiState: LoanUiState,
+    selectedTab: AssetsTab,
+    onSelectTab: (AssetsTab) -> Unit,
+    snackbarHostState: SnackbarHostState,
+    todayEpochDayProvider: () -> Long,
+    viewModel: AssetsViewModel,
+    savingsPlanViewModel: SavingsPlanViewModel,
+    loanViewModel: LoanViewModel,
+    modifier: Modifier = Modifier,
+) {
     AssetsScreen(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
@@ -75,25 +118,36 @@ fun AssetsRoute(
         onRestoreAccount = viewModel::restoreAccount,
         onToggleArchivedSection = viewModel::toggleArchivedSection,
         selectedTab = selectedTab,
-        onSelectTab = { selectedTab = it },
+        onSelectTab = onSelectTab,
         savingsPlanUiState = savingsPlanUiState,
         onAddSavingsPlan = savingsPlanViewModel::openCreateDialog,
         onEditSavingsPlan = savingsPlanViewModel::openEditDialog,
         onRequestArchiveSavingsPlan = savingsPlanViewModel::requestArchive,
         onRestoreSavingsPlan = savingsPlanViewModel::restorePlan,
         onToggleArchivedSavingsPlans = savingsPlanViewModel::toggleArchivedSection,
+        loanUiState = loanUiState,
+        onSelectLoanFilter = loanViewModel::selectFilter,
+        onAddLoan = { loanViewModel.openCreateDialog() },
+        onRepayLoan = loanViewModel::openRepaymentDialog,
+        onOpenLoanDetail = loanViewModel::openDetail,
+        onEditLoan = loanViewModel::openEditDialog,
+        onRequestDeleteLoan = loanViewModel::requestSoftDelete,
+        onRestoreLoan = loanViewModel::restoreLoan,
+        onToggleSettledLoans = loanViewModel::toggleSettledSection,
+        onToggleDeletedLoans = loanViewModel::toggleDeletedSection,
         modifier = modifier,
     )
 
-    AssetsDialogs(
-        uiState = uiState,
-        viewModel = viewModel,
-    )
-
+    AssetsDialogs(uiState = uiState, viewModel = viewModel)
     SavingsPlanDialogs(
         uiState = savingsPlanUiState,
         todayEpochDayProvider = todayEpochDayProvider,
         viewModel = savingsPlanViewModel,
+    )
+    LoanDialogsHost(
+        uiState = loanUiState,
+        todayEpochDayProvider = todayEpochDayProvider,
+        viewModel = loanViewModel,
     )
 }
 
@@ -106,11 +160,15 @@ internal fun AssetsSnackbarEffects(
     savingsPlanStatusMessage: String?,
     savingsPlanStatusMessageId: Long,
     onClearSavingsPlanStatus: (Long) -> Unit,
+    loanStatusMessage: String? = null,
+    loanStatusMessageId: Long = 0L,
+    onClearLoanStatus: (Long) -> Unit = {},
 ) {
     val hideAmounts = LocalHideAmounts.current
     val latestHideAmounts by rememberUpdatedState(hideAmounts)
     val latestClearAccountStatus by rememberUpdatedState(onClearAccountStatus)
     val latestClearSavingsPlanStatus by rememberUpdatedState(onClearSavingsPlanStatus)
+    val latestClearLoanStatus by rememberUpdatedState(onClearLoanStatus)
     val queue = remember { Channel<PendingAssetsSnackbar>(Channel.UNLIMITED) }
 
     LaunchedEffect(hideAmounts) {
@@ -143,6 +201,18 @@ internal fun AssetsSnackbarEffects(
         )
     }
 
+    LaunchedEffect(loanStatusMessageId, loanStatusMessage) {
+        val message = loanStatusMessage ?: return@LaunchedEffect
+        snackbarHostState.currentSnackbarData?.dismiss()
+        queue.trySend(
+            PendingAssetsSnackbar(
+                source = AssetsSnackbarSource.LOAN,
+                id = loanStatusMessageId,
+                message = message,
+            ),
+        )
+    }
+
     LaunchedEffect(snackbarHostState) {
         for (pending in queue) {
             try {
@@ -156,6 +226,7 @@ internal fun AssetsSnackbarEffects(
                 when (pending.source) {
                     AssetsSnackbarSource.ACCOUNT -> latestClearAccountStatus(pending.id)
                     AssetsSnackbarSource.SAVINGS_PLAN -> latestClearSavingsPlanStatus(pending.id)
+                    AssetsSnackbarSource.LOAN -> latestClearLoanStatus(pending.id)
                 }
             }
         }
@@ -246,6 +317,80 @@ private fun SavingsPlanDialogs(
             confirmLabel = "确认归档",
             onConfirm = viewModel::confirmArchive,
             onDismiss = { viewModel.requestArchive(null) },
+        )
+    }
+}
+
+@Composable
+private fun LoanDialogsHost(
+    uiState: LoanUiState,
+    todayEpochDayProvider: () -> Long,
+    viewModel: LoanViewModel,
+) {
+    uiState.editor?.let { editor ->
+        LoanEditorDialog(
+            editor = editor,
+            availableAccounts = uiState.availableAccounts,
+            todayEpochDay = todayEpochDayProvider(),
+            onDirectionChange = { viewModel.updateEditor(direction = it) },
+            onCounterpartyChange = { viewModel.updateEditor(counterparty = it) },
+            onPrincipalChange = { viewModel.updateEditor(principalText = it) },
+            onOccurredDateChange = { viewModel.updateEditor(occurredDateEpochDay = it) },
+            onDueDateChange = { due ->
+                if (due == null) {
+                    viewModel.updateEditor(clearDueDate = true)
+                } else {
+                    viewModel.updateEditor(dueDateEpochDay = due)
+                }
+            },
+            onAccountSelect = { accId ->
+                if (accId == null) {
+                    viewModel.updateEditor(clearAccount = true)
+                } else {
+                    viewModel.updateEditor(accountId = accId)
+                }
+            },
+            onNoteChange = { viewModel.updateEditor(note = it) },
+            onSave = viewModel::saveEditor,
+            onDismiss = viewModel::dismissEditor,
+        )
+    }
+
+    uiState.repaymentDialog?.let { repaymentState ->
+        LoanRepaymentDialog(
+            state = repaymentState,
+            availableAccounts = uiState.availableAccounts,
+            onAmountChange = { viewModel.updateRepaymentDialog(amountText = it) },
+            onSettleInFullChange = { viewModel.updateRepaymentDialog(settleInFull = it) },
+            onRepaidDateChange = { viewModel.updateRepaymentDialog(repaidDateEpochDay = it) },
+            onAccountSelect = { accId ->
+                if (accId == null) {
+                    viewModel.updateRepaymentDialog(clearAccount = true)
+                } else {
+                    viewModel.updateRepaymentDialog(accountId = accId)
+                }
+            },
+            onNoteChange = { viewModel.updateRepaymentDialog(note = it) },
+            onConfirm = viewModel::saveRepayment,
+            onDismiss = viewModel::dismissRepaymentDialog,
+        )
+    }
+
+    uiState.detailLoan?.let { detailItem ->
+        LoanDetailDialog(
+            item = detailItem,
+            onRepay = { viewModel.openRepaymentDialog(detailItem.loan) },
+            onDismiss = viewModel::dismissDetail,
+        )
+    }
+
+    uiState.pendingDeleteLoan?.let { loan ->
+        ConfirmActionDialog(
+            title = "移除「${loan.counterparty}」借支记录？",
+            message = "移除后将移入已移除列表（软删除），若已关联账户资金流，相关本金与核销余额变动将自动回滚，随时可在已移除借支中恢复。",
+            confirmLabel = "确认移除",
+            onConfirm = viewModel::confirmSoftDelete,
+            onDismiss = { viewModel.requestSoftDelete(null) },
         )
     }
 }

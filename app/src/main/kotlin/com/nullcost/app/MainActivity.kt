@@ -30,6 +30,7 @@ import com.nullcost.core.ui.rememberPrivacyMaskController
 import com.nullcost.feature.assets.ASSETS_ROUTE
 import com.nullcost.feature.assets.AssetsRepository
 import com.nullcost.feature.assets.AssetsRoute
+import com.nullcost.feature.assets.LoanRepository
 import com.nullcost.feature.assets.SavingsPlanRepository
 import com.nullcost.feature.ledger.LEDGER_ROUTE
 import com.nullcost.feature.ledger.LedgerRepository
@@ -52,6 +53,7 @@ class MainActivity : ComponentActivity() {
                         ledgerRepository = container.ledgerRepository,
                         assetsRepository = container.assetsRepository,
                         savingsPlanRepository = container.savingsPlanRepository,
+                        loanRepository = container.loanRepository,
                         categoryTagRepository = container.categoryTagRepository,
                     )
                 }
@@ -76,6 +78,7 @@ fun NullCostAppShell(
     ledgerRepository: LedgerRepository? = null,
     assetsRepository: AssetsRepository? = null,
     savingsPlanRepository: SavingsPlanRepository? = null,
+    loanRepository: LoanRepository? = null,
     categoryTagRepository: CategoryTagRepository? = null,
 ) {
     val navController = rememberNavController()
@@ -121,6 +124,7 @@ fun NullCostAppShell(
                 AssetsRoute(
                     repository = assetsRepository,
                     savingsPlanRepository = savingsPlanRepository,
+                    loanRepository = loanRepository,
                 )
             }
             composable(SETTINGS_ROUTE) { SettingsRoute(repository = categoryTagRepository) }

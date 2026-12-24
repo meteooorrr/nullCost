@@ -3,6 +3,7 @@ package com.nullcost.feature.assets
 import com.nullcost.core.model.Account
 import com.nullcost.core.model.AccountType
 import com.nullcost.core.model.LedgerCalculator
+import com.nullcost.core.model.LoanDirection
 import com.nullcost.core.model.LoanRecord
 import com.nullcost.core.model.Money
 import com.nullcost.core.model.NetWorthSummary
@@ -11,11 +12,13 @@ import com.nullcost.core.model.sumOfMoney
 enum class AssetsTab {
     ACCOUNTS,
     SAVINGS_PLANS,
+    LOANS,
 }
 
 internal enum class AssetsSnackbarSource {
     ACCOUNT,
     SAVINGS_PLAN,
+    LOAN,
 }
 
 internal data class PendingAssetsSnackbar(
@@ -31,6 +34,19 @@ internal data class AccountTabActions(
     val onRequestArchiveAccount: (Account) -> Unit,
     val onRestoreAccount: (Account) -> Unit,
     val onToggleArchivedSection: () -> Unit,
+    val onOpenLoansTab: () -> Unit = {},
+)
+
+internal data class LoanTabActions(
+    val onSelectFilter: (LoanDirectionFilter) -> Unit = {},
+    val onAddLoan: () -> Unit = {},
+    val onRepayLoan: (LoanRecord) -> Unit = {},
+    val onOpenLoanDetail: (Long) -> Unit = {},
+    val onEditLoan: (LoanRecord) -> Unit = {},
+    val onRequestDeleteLoan: (LoanRecord) -> Unit = {},
+    val onRestoreLoan: (LoanRecord) -> Unit = {},
+    val onToggleSettledLoans: () -> Unit = {},
+    val onToggleDeletedLoans: () -> Unit = {},
 )
 
 /**
@@ -130,6 +146,10 @@ data class AssetsUiState(
     val archivedAccounts: List<Account> = emptyList(),
     val assetGroupTotal: Money = Money.ZERO,
     val liabilityGroupTotal: Money = Money.ZERO,
+    val unsettledLendTotal: Money = Money.ZERO,
+    val unsettledLendCount: Int = 0,
+    val unsettledBorrowTotal: Money = Money.ZERO,
+    val unsettledBorrowCount: Int = 0,
     val isArchivedExpanded: Boolean = false,
     val editor: AccountEditorState? = null,
     val calibration: BalanceCalibrationState? = null,
@@ -307,6 +327,10 @@ internal fun buildAssetsUiState(
         }
     }
 
+    val unsettledLoans = activeLoans.filter { !it.isDeleted && !it.settled }
+    val unsettledLendLoans = unsettledLoans.filter { it.direction == LoanDirection.LEND }
+    val unsettledBorrowLoans = unsettledLoans.filter { it.direction == LoanDirection.BORROW }
+
     return AssetsUiState(
         isLoading = false,
         netWorthSummary = LedgerCalculator.calculateNetWorth(
@@ -314,12 +338,16 @@ internal fun buildAssetsUiState(
             loans = activeLoans,
         ),
         excludedFromNetWorthCount = activeAccounts.count { !it.includeInNetWorth },
-        activeUnsettledLoanCount = activeLoans.count { !it.isDeleted && !it.settled },
+        activeUnsettledLoanCount = unsettledLoans.size,
         assetAccounts = assetAccounts,
         liabilityAccounts = liabilityAccounts,
         archivedAccounts = archivedAccounts,
         assetGroupTotal = assetAccounts.sumOfMoney { it.balance },
         liabilityGroupTotal = liabilityAccounts.sumOfMoney { it.balance },
+        unsettledLendTotal = unsettledLendLoans.sumOfMoney { it.remainingAmount },
+        unsettledLendCount = unsettledLendLoans.size,
+        unsettledBorrowTotal = unsettledBorrowLoans.sumOfMoney { it.remainingAmount },
+        unsettledBorrowCount = unsettledBorrowLoans.size,
         isArchivedExpanded = local.isArchivedExpanded,
         editor = liveEditor,
         calibration = liveCalibration,

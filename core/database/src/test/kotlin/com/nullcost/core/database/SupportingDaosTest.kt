@@ -242,6 +242,87 @@ class SupportingDaosTest {
     }
 
     @Test
+    fun loanDaoObservesAllRepaymentsAndDeletedLoansInDescendingOrder() = runTest {
+        val dao = database.loanDao()
+        val loanA = dao.insertLoan(
+            LoanEntity(
+                direction = LoanDirection.LEND,
+                counterparty = "张三",
+                principalCents = 100_000L,
+                occurredDateEpochDay = 20_200L,
+            ),
+        )
+        val loanB = dao.insertLoan(
+            LoanEntity(
+                direction = LoanDirection.BORROW,
+                counterparty = "李四",
+                principalCents = 80_000L,
+                occurredDateEpochDay = 20_201L,
+            ),
+        )
+        val loanC = dao.insertLoan(
+            LoanEntity(
+                direction = LoanDirection.LEND,
+                counterparty = "王五",
+                principalCents = 50_000L,
+                occurredDateEpochDay = 20_202L,
+            ),
+        )
+
+        val repEarly = dao.insertRepayment(
+            LoanRepaymentEntity(
+                loanId = loanA,
+                amountCents = 20_000L,
+                repaidDateEpochDay = 20_205L,
+            ),
+        )
+        val repSameDayFirst = dao.insertRepayment(
+            LoanRepaymentEntity(
+                loanId = loanB,
+                amountCents = 30_000L,
+                repaidDateEpochDay = 20_210L,
+            ),
+        )
+        val repSameDaySecond = dao.insertRepayment(
+            LoanRepaymentEntity(
+                loanId = loanA,
+                amountCents = 25_000L,
+                repaidDateEpochDay = 20_210L,
+            ),
+        )
+
+        val allRepayments = dao.observeAllRepayments().first()
+        assertEquals(listOf(repSameDaySecond, repSameDayFirst, repEarly), allRepayments.map { it.id })
+
+        assertTrue(dao.observeDeletedLoans().first().isEmpty())
+        dao.softDeleteLoan(loanA, deletedAtEpochMillis = 1_000L, updatedAtEpochMillis = 1_000L)
+        dao.softDeleteLoan(loanB, deletedAtEpochMillis = 2_000L, updatedAtEpochMillis = 2_000L)
+        dao.softDeleteLoan(loanC, deletedAtEpochMillis = 2_000L, updatedAtEpochMillis = 2_000L)
+
+        // Ordered by deletedAtEpochMillis DESC, id DESC
+        val deleted = dao.observeDeletedLoans().first()
+        assertEquals(listOf(loanC, loanB, loanA), deleted.map { it.id })
+
+        // Restoring loanB removes it from observeDeletedLoans
+        dao.restoreLoan(loanB, updatedAtEpochMillis = 3_000L)
+        assertEquals(listOf(loanC, loanA), dao.observeDeletedLoans().first().map { it.id })
+
+        // Defense-in-depth: updateLoanRepaymentTotals refuses soft-deleted or already-settled loans
+        assertEquals(
+            0,
+            dao.updateLoanRepaymentTotals(loanA, repaidCents = 50_000L, settled = false, updatedAtEpochMillis = 4_000L),
+        )
+        assertEquals(
+            1,
+            dao.updateLoanRepaymentTotals(loanB, repaidCents = 80_000L, settled = true, updatedAtEpochMillis = 4_000L),
+        )
+        assertEquals(
+            0,
+            dao.updateLoanRepaymentTotals(loanB, repaidCents = 80_000L, settled = true, updatedAtEpochMillis = 5_000L),
+        )
+    }
+
+    @Test
     fun correctionRuleAndImportBatchDaosPersistMetadata() = runTest {
         val ruleDao = database.correctionRuleDao()
         val builtInId = ruleDao.insertOrReplace(
