@@ -35,6 +35,18 @@ interface SavingsPlanDao {
     fun observeActiveWithAccounts(): Flow<List<SavingsPlanWithAccountRefs>>
 
     @Transaction
+    @Query(
+        """
+        SELECT * FROM savings_plans
+        ORDER BY archived ASC,
+                 CASE WHEN targetDateEpochDay IS NULL THEN 1 ELSE 0 END ASC,
+                 targetDateEpochDay ASC,
+                 id ASC
+        """,
+    )
+    fun observeAllWithAccounts(): Flow<List<SavingsPlanWithAccountRefs>>
+
+    @Transaction
     @Query("SELECT * FROM savings_plans ORDER BY archived ASC, id ASC")
     suspend fun getAllWithAccounts(): List<SavingsPlanWithAccountRefs>
 

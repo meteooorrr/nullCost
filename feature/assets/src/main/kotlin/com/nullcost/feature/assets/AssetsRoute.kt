@@ -8,7 +8,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -16,6 +20,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nullcost.core.ui.LocalHideAmounts
 import com.nullcost.core.ui.MoneyMaskFormatter
 import com.nullcost.core.ui.components.ConfirmActionDialog
+import java.time.LocalDate
+import kotlinx.coroutines.channels.Channel
 
 const val ASSETS_ROUTE: String = "assets"
 
@@ -24,6 +30,8 @@ private val ASSETS_STATUS_AMOUNT_REGEX: Regex = Regex("[+-]?[¥￥]\\s*[+-]?[0-9
 @Composable
 fun AssetsRoute(
     repository: AssetsRepository? = null,
+    savingsPlanRepository: SavingsPlanRepository? = null,
+    todayEpochDayProvider: () -> Long = { LocalDate.now().toEpochDay() },
     modifier: Modifier = Modifier,
 ) {
     if (repository == null) {
@@ -31,29 +39,31 @@ fun AssetsRoute(
         return
     }
 
+    val resolvedSavingsPlanRepository = remember(repository, savingsPlanRepository) {
+        savingsPlanRepository ?: repository.createSavingsPlanRepository()
+    }
     val viewModel: AssetsViewModel = viewModel(
         factory = AssetsViewModel.factory(repository),
     )
+    val savingsPlanViewModel: SavingsPlanViewModel = viewModel(
+        factory = SavingsPlanViewModel.factory(
+            repository = resolvedSavingsPlanRepository,
+            todayEpochDayProvider = todayEpochDayProvider,
+        ),
+    )
     val uiState by viewModel.uiState.collectAsState()
+    val savingsPlanUiState by savingsPlanViewModel.uiState.collectAsState()
+    var selectedTab by rememberSaveable { mutableStateOf(AssetsTab.ACCOUNTS) }
     val snackbarHostState = remember { SnackbarHostState() }
-    val hideAmounts = LocalHideAmounts.current
-
-    LaunchedEffect(hideAmounts) {
-        if (hideAmounts) {
-            snackbarHostState.currentSnackbarData?.dismiss()
-        }
-    }
-
-    LaunchedEffect(uiState.statusMessage) {
-        val message = uiState.statusMessage ?: return@LaunchedEffect
-        try {
-            snackbarHostState.showSnackbar(
-                message = maskAssetsStatusMessageIfHidden(message = message, hideAmounts = hideAmounts),
-            )
-        } finally {
-            viewModel.clearStatusMessage()
-        }
-    }
+    AssetsSnackbarEffects(
+        snackbarHostState = snackbarHostState,
+        accountStatusMessage = uiState.statusMessage,
+        accountStatusMessageId = uiState.statusMessageId,
+        onClearAccountStatus = { id -> viewModel.clearStatusMessage(id) },
+        savingsPlanStatusMessage = savingsPlanUiState.statusMessage,
+        savingsPlanStatusMessageId = savingsPlanUiState.statusMessageId,
+        onClearSavingsPlanStatus = { id -> savingsPlanViewModel.clearStatusMessage(id) },
+    )
 
     AssetsScreen(
         uiState = uiState,
@@ -64,6 +74,14 @@ fun AssetsRoute(
         onRequestArchiveAccount = viewModel::requestArchive,
         onRestoreAccount = viewModel::restoreAccount,
         onToggleArchivedSection = viewModel::toggleArchivedSection,
+        selectedTab = selectedTab,
+        onSelectTab = { selectedTab = it },
+        savingsPlanUiState = savingsPlanUiState,
+        onAddSavingsPlan = savingsPlanViewModel::openCreateDialog,
+        onEditSavingsPlan = savingsPlanViewModel::openEditDialog,
+        onRequestArchiveSavingsPlan = savingsPlanViewModel::requestArchive,
+        onRestoreSavingsPlan = savingsPlanViewModel::restorePlan,
+        onToggleArchivedSavingsPlans = savingsPlanViewModel::toggleArchivedSection,
         modifier = modifier,
     )
 
@@ -71,6 +89,77 @@ fun AssetsRoute(
         uiState = uiState,
         viewModel = viewModel,
     )
+
+    SavingsPlanDialogs(
+        uiState = savingsPlanUiState,
+        todayEpochDayProvider = todayEpochDayProvider,
+        viewModel = savingsPlanViewModel,
+    )
+}
+
+@Composable
+internal fun AssetsSnackbarEffects(
+    snackbarHostState: SnackbarHostState,
+    accountStatusMessage: String?,
+    accountStatusMessageId: Long,
+    onClearAccountStatus: (Long) -> Unit,
+    savingsPlanStatusMessage: String?,
+    savingsPlanStatusMessageId: Long,
+    onClearSavingsPlanStatus: (Long) -> Unit,
+) {
+    val hideAmounts = LocalHideAmounts.current
+    val latestHideAmounts by rememberUpdatedState(hideAmounts)
+    val latestClearAccountStatus by rememberUpdatedState(onClearAccountStatus)
+    val latestClearSavingsPlanStatus by rememberUpdatedState(onClearSavingsPlanStatus)
+    val queue = remember { Channel<PendingAssetsSnackbar>(Channel.UNLIMITED) }
+
+    LaunchedEffect(hideAmounts) {
+        if (hideAmounts) {
+            snackbarHostState.currentSnackbarData?.dismiss()
+        }
+    }
+
+    LaunchedEffect(accountStatusMessageId, accountStatusMessage) {
+        val message = accountStatusMessage ?: return@LaunchedEffect
+        snackbarHostState.currentSnackbarData?.dismiss()
+        queue.trySend(
+            PendingAssetsSnackbar(
+                source = AssetsSnackbarSource.ACCOUNT,
+                id = accountStatusMessageId,
+                message = message,
+            ),
+        )
+    }
+
+    LaunchedEffect(savingsPlanStatusMessageId, savingsPlanStatusMessage) {
+        val message = savingsPlanStatusMessage ?: return@LaunchedEffect
+        snackbarHostState.currentSnackbarData?.dismiss()
+        queue.trySend(
+            PendingAssetsSnackbar(
+                source = AssetsSnackbarSource.SAVINGS_PLAN,
+                id = savingsPlanStatusMessageId,
+                message = message,
+            ),
+        )
+    }
+
+    LaunchedEffect(snackbarHostState) {
+        for (pending in queue) {
+            try {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val formatted = maskAssetsStatusMessageIfHidden(
+                    message = pending.message,
+                    hideAmounts = latestHideAmounts,
+                )
+                snackbarHostState.showSnackbar(message = formatted)
+            } finally {
+                when (pending.source) {
+                    AssetsSnackbarSource.ACCOUNT -> latestClearAccountStatus(pending.id)
+                    AssetsSnackbarSource.SAVINGS_PLAN -> latestClearSavingsPlanStatus(pending.id)
+                }
+            }
+        }
+    }
 }
 
 internal fun maskAssetsStatusMessageIfHidden(
@@ -121,6 +210,39 @@ private fun AssetsDialogs(
         ConfirmActionDialog(
             title = "归档账户「${account.name}」？",
             message = "归档后将从活跃账户列表中隐藏，历史流水记录与当前余额均会完整保留，随时可在已归档列表中恢复。",
+            confirmLabel = "确认归档",
+            onConfirm = viewModel::confirmArchive,
+            onDismiss = { viewModel.requestArchive(null) },
+        )
+    }
+}
+
+@Composable
+private fun SavingsPlanDialogs(
+    uiState: SavingsPlanUiState,
+    todayEpochDayProvider: () -> Long,
+    viewModel: SavingsPlanViewModel,
+) {
+    uiState.editor?.let { editor ->
+        SavingsPlanEditorDialog(
+            editor = editor,
+            availableAccounts = uiState.availableAccounts,
+            todayEpochDay = todayEpochDayProvider(),
+            onNameChange = { viewModel.updateEditor(name = it) },
+            onTargetAmountChange = { viewModel.updateEditor(targetAmountText = it) },
+            onTargetDateChange = viewModel::setEditorTargetDate,
+            onApplyDatePreset = viewModel::applyEditorTargetDatePreset,
+            onToggleAccount = viewModel::toggleEditorAccount,
+            onNoteChange = { viewModel.updateEditor(note = it) },
+            onSave = viewModel::saveEditor,
+            onDismiss = viewModel::dismissEditor,
+        )
+    }
+
+    uiState.pendingArchivePlan?.let { plan ->
+        ConfirmActionDialog(
+            title = "归档计划「${plan.name}」？",
+            message = "归档后将从进行中的存款计划隐藏，已关联的账户与资金数据不受影响，随时可在已归档计划中恢复。",
             confirmLabel = "确认归档",
             onConfirm = viewModel::confirmArchive,
             onDismiss = { viewModel.requestArchive(null) },

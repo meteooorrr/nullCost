@@ -12,8 +12,10 @@ import com.nullcost.core.model.TransactionType
 import com.nullcost.feature.assets.AccountCreateDraft
 import com.nullcost.feature.assets.BalanceCalibrationDraft
 import com.nullcost.feature.assets.BalanceCalibrationResult
+import com.nullcost.feature.assets.SavingsPlanCreateDraft
 import com.nullcost.feature.ledger.LedgerHomeViewModel
 import com.nullcost.feature.ledger.QuickTransactionDraft
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -209,6 +211,121 @@ class AppContainerTest {
         } finally {
             inMemoryDb.close()
         }
+    }
+
+    @Test
+    fun savingsPlansReactToLedgerTransactionsAndBalanceCalibrationsOnSharedDatabase() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inMemoryDb = NullCostDatabaseFactory.createInMemory(context, allowMainThreadQueries = true)
+        try {
+            val container = AppContainer(appContext = context, databaseOverride = inMemoryDb)
+            val today = LocalDate.of(2026, 6, 1)
+            val (bankId, alipayId, planId) = seedSavingsPlanIntegrationData(container, today)
+
+            applySavingsPlanActivity(container, bankId, alipayId, today)
+
+            val plan = container.savingsPlanRepository.observeActivePlans().first().single { it.id == planId }
+            val progress = LedgerCalculator.calculateSavingsProgress(
+                plan = plan,
+                accounts = container.savingsPlanRepository.observeAllAccounts().first(),
+                todayEpochDay = today.toEpochDay(),
+            )
+            // bank: 10000 + 3000 = 13000; alipay: 6000 -> total saved = 19000 / 25000 (76%), gap = 6000 / 5 = 1200/mo
+            assertEquals(Money.ofYuan(19_000L), progress.currentSaved)
+            assertEquals(Money.ofYuan(6_000L), progress.remainingAmount)
+            assertEquals(7_600, progress.progressBasisPoints)
+            assertEquals(5, progress.monthsRemaining)
+            assertEquals(Money.ofYuan(1_200L), progress.requiredMonthlySavings)
+            assertFalse(progress.isCompleted)
+            assertFalse(progress.isOverdue)
+
+            // Archiving a linked account excludes it from currentSaved without deleting the link
+            container.assetsRepository.archiveAccount(alipayId)
+            val afterArchive = LedgerCalculator.calculateSavingsProgress(
+                plan = plan,
+                accounts = container.savingsPlanRepository.observeAllAccounts().first(),
+                todayEpochDay = today.toEpochDay(),
+            )
+            assertEquals(Money.ofYuan(13_000L), afterArchive.currentSaved)
+            assertEquals(Money.ofYuan(12_000L), afterArchive.remainingAmount)
+        } finally {
+            inMemoryDb.close()
+        }
+    }
+
+    private suspend fun seedSavingsPlanIntegrationData(
+        container: AppContainer,
+        today: LocalDate,
+    ): Triple<Long, Long, Long> {
+        container.categoryTagRepository.ensureDefaultCategoriesSeeded()
+        val bankId = container.assetsRepository.createAccount(
+            AccountCreateDraft(
+                name = "工资储蓄卡",
+                type = AccountType.BANK_CARD,
+                initialBalance = Money.ofYuan(10_000L),
+            ),
+        )
+        val alipayId = container.assetsRepository.createAccount(
+            AccountCreateDraft(
+                name = "支付宝余额宝",
+                type = AccountType.ALIPAY,
+                initialBalance = Money.ofYuan(5_000L),
+            ),
+        )
+        val planId = container.savingsPlanRepository.createPlan(
+            SavingsPlanCreateDraft(
+                name = "年度旅行基金",
+                targetAmount = Money.ofYuan(25_000L),
+                targetDateEpochDay = today.plusMonths(5).toEpochDay(),
+                linkedAccountIds = listOf(bankId, alipayId),
+            ),
+        )
+        return Triple(bankId, alipayId, planId)
+    }
+
+    private suspend fun applySavingsPlanActivity(
+        container: AppContainer,
+        bankId: Long,
+        alipayId: Long,
+        today: LocalDate,
+    ) {
+        val expenseCategory = container.ledgerRepository
+            .observeActiveCategories(CategoryType.EXPENSE)
+            .first()
+            .first()
+        val incomeCategory = container.ledgerRepository
+            .observeActiveCategories(CategoryType.INCOME)
+            .first()
+            .first()
+        container.ledgerRepository.recordTransaction(
+            QuickTransactionDraft(
+                type = TransactionType.INCOME,
+                amount = Money.ofYuan(3_000L),
+                occurredAtEpochMillis = 1_780_272_000_000L,
+                localDateEpochDay = today.toEpochDay(),
+                categoryId = incomeCategory.id,
+                accountId = bankId,
+                note = "项目奖金",
+            ),
+        )
+        container.ledgerRepository.recordTransaction(
+            QuickTransactionDraft(
+                type = TransactionType.EXPENSE,
+                amount = Money.ofYuan(1_000L),
+                occurredAtEpochMillis = 1_780_275_600_000L,
+                localDateEpochDay = today.toEpochDay(),
+                categoryId = expenseCategory.id,
+                accountId = alipayId,
+                note = "机票定金",
+            ),
+        )
+        container.assetsRepository.calibrateAccountBalance(
+            BalanceCalibrationDraft(
+                accountId = alipayId,
+                targetBalance = Money.ofYuan(6_000L),
+                note = "收益对账",
+            ),
+        )
     }
 
     private suspend fun verifyCalibrationLedgerDisplayAndEdit(

@@ -218,8 +218,8 @@
       ],
       "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :feature:assets",
       "gate_level": "fast",
-      "passes": false,
-      "evidence_commit": null
+      "passes": true,
+      "evidence_commit": "F-011-verified"
     },
     {
       "id": "F-012",

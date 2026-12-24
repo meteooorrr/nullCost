@@ -87,6 +87,9 @@ class AssetsRepository(
     private val loanDao: LoanDao = database.loanDao()
     private val transactionDao: TransactionDao = database.transactionDao()
 
+    internal fun createSavingsPlanRepository(): SavingsPlanRepository =
+        SavingsPlanRepository(database = database, clock = clock)
+
     fun observeAllAccounts(): Flow<List<Account>> =
         accountDao.observeAll().map { entities -> entities.map { it.toDomain() } }
 

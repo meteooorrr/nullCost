@@ -8,6 +8,31 @@ import com.nullcost.core.model.Money
 import com.nullcost.core.model.NetWorthSummary
 import com.nullcost.core.model.sumOfMoney
 
+enum class AssetsTab {
+    ACCOUNTS,
+    SAVINGS_PLANS,
+}
+
+internal enum class AssetsSnackbarSource {
+    ACCOUNT,
+    SAVINGS_PLAN,
+}
+
+internal data class PendingAssetsSnackbar(
+    val source: AssetsSnackbarSource,
+    val id: Long,
+    val message: String,
+)
+
+internal data class AccountTabActions(
+    val onAddAccount: () -> Unit,
+    val onCalibrateAccount: (Account) -> Unit,
+    val onEditAccount: (Account) -> Unit,
+    val onRequestArchiveAccount: (Account) -> Unit,
+    val onRestoreAccount: (Account) -> Unit,
+    val onToggleArchivedSection: () -> Unit,
+)
+
 /**
  * Dialog state for creating or editing a deposit or liability account.
  */
@@ -110,6 +135,7 @@ data class AssetsUiState(
     val calibration: BalanceCalibrationState? = null,
     val pendingArchiveAccount: Account? = null,
     val statusMessage: String? = null,
+    val statusMessageId: Long = 0L,
 ) {
     val hasActiveAccounts: Boolean
         get() = assetAccounts.isNotEmpty() || liabilityAccounts.isNotEmpty()
@@ -121,6 +147,12 @@ internal data class AssetsInteractionState(
     val calibration: BalanceCalibrationState? = null,
     val pendingArchiveAccount: Account? = null,
     val statusMessage: String? = null,
+    val statusMessageId: Long = 0L,
+)
+
+internal fun AssetsInteractionState.withStatusMessage(message: String): AssetsInteractionState = copy(
+    statusMessage = message,
+    statusMessageId = statusMessageId + 1L,
 )
 
 internal sealed interface AccountEditorSubmitValidation {
@@ -190,12 +222,10 @@ internal fun reconcileCalibrationWithAccounts(
     return when {
         live == null -> state.copy(
             calibration = null,
-            statusMessage = "未找到指定账户，已关闭余额校准",
-        )
+        ).withStatusMessage("未找到指定账户，已关闭余额校准")
         live.archived -> state.copy(
             calibration = null,
-            statusMessage = "该账户已归档，无法校准余额",
-        )
+        ).withStatusMessage("该账户已归档，无法校准余额")
         live.balance != open.currentBalance ||
             live.name != open.accountName ||
             live.type != open.accountType -> state.copy(
@@ -295,5 +325,6 @@ internal fun buildAssetsUiState(
         calibration = liveCalibration,
         pendingArchiveAccount = local.pendingArchiveAccount,
         statusMessage = local.statusMessage,
+        statusMessageId = local.statusMessageId,
     )
 }

@@ -159,6 +159,36 @@ class SupportingDaosTest {
         planDao.setArchived(planId, archived = true, updatedAtEpochMillis = 500L)
         assertEquals(0, planDao.observeActiveWithAccounts().first().size)
         assertEquals(1, planDao.getAllWithAccounts().size)
+
+        val undatedPlanId = planDao.insert(
+            SavingsPlanEntity(
+                name = "应急金",
+                targetCents = 500_000L,
+                targetDateEpochDay = null,
+            ),
+        )
+        val earlierDatedPlanId = planDao.insert(
+            SavingsPlanEntity(
+                name = "旅行基金",
+                targetCents = 200_000L,
+                targetDateEpochDay = 20_500L,
+            ),
+        )
+        val laterDatedPlanId = planDao.insert(
+            SavingsPlanEntity(
+                name = "数码升级",
+                targetCents = 300_000L,
+                targetDateEpochDay = 20_800L,
+            ),
+        )
+        planDao.replacePlanAccounts(earlierDatedPlanId, listOf(acc1))
+
+        val observedAll = planDao.observeAllWithAccounts().first()
+        assertEquals(
+            listOf(earlierDatedPlanId, laterDatedPlanId, undatedPlanId, planId),
+            observedAll.map { it.plan.id },
+        )
+        assertEquals(listOf(acc1), observedAll.first().toDomain().linkedAccountIds)
     }
 
     @Test

@@ -193,10 +193,7 @@ class AssetsViewModel(
                     runCatching { repository.createAccount(validation.draft) }.fold(
                         onSuccess = {
                             interactionState.update {
-                                it.copy(
-                                    editor = null,
-                                    statusMessage = "已新增账户「${validation.draft.name}」",
-                                )
+                                it.copy(editor = null).withStatusMessage("已新增账户「${validation.draft.name}」")
                             }
                         },
                         onFailure = { error ->
@@ -221,10 +218,7 @@ class AssetsViewModel(
                     runCatching { repository.updateAccount(validation.draft) }.fold(
                         onSuccess = {
                             interactionState.update {
-                                it.copy(
-                                    editor = null,
-                                    statusMessage = "已更新账户「${validation.draft.name}」",
-                                )
+                                it.copy(editor = null).withStatusMessage("已更新账户「${validation.draft.name}」")
                             }
                         },
                         onFailure = { error ->
@@ -270,15 +264,13 @@ class AssetsViewModel(
             openCalibrationDialog(activeAccount)
         } else {
             val isArchived = stateSnapshot.archivedAccounts.any { it.id == editingId }
+            val message = if (isArchived) {
+                "已归档账户请先恢复后再校准余额"
+            } else {
+                "未找到指定账户，无法校准余额"
+            }
             interactionState.update {
-                it.copy(
-                    editor = null,
-                    statusMessage = if (isArchived) {
-                        "已归档账户请先恢复后再校准余额"
-                    } else {
-                        "未找到指定账户，无法校准余额"
-                    },
-                )
+                it.copy(editor = null).withStatusMessage(message)
             }
         }
     }
@@ -344,6 +336,7 @@ class AssetsViewModel(
                 interactionState.update { state ->
                     val current = state.calibration
                     if (current == null || current.isSaving || current.accountId != effective.accountId) {
+                        acquired = false
                         state
                     } else {
                         acquired = true
@@ -360,10 +353,8 @@ class AssetsViewModel(
                                 withGrouping = true,
                             )
                             interactionState.update {
-                                it.copy(
-                                    calibration = null,
-                                    statusMessage = "已校准「${effective.accountName}」余额（差额 $formattedDelta）",
-                                )
+                                it.copy(calibration = null)
+                                    .withStatusMessage("已校准「${effective.accountName}」余额（差额 $formattedDelta）")
                             }
                         },
                         onFailure = { error ->
@@ -393,12 +384,12 @@ class AssetsViewModel(
             runCatching { repository.archiveAccount(target.id) }.fold(
                 onSuccess = {
                     interactionState.update {
-                        it.copy(statusMessage = "已归档账户「${target.name}」")
+                        it.withStatusMessage("已归档账户「${target.name}」")
                     }
                 },
                 onFailure = { error ->
                     interactionState.update {
-                        it.copy(statusMessage = error.message ?: "归档账户失败")
+                        it.withStatusMessage(error.message ?: "归档账户失败")
                     }
                 },
             )
@@ -410,12 +401,12 @@ class AssetsViewModel(
             runCatching { repository.restoreAccount(account.id) }.fold(
                 onSuccess = {
                     interactionState.update {
-                        it.copy(statusMessage = "已恢复账户「${account.name}」")
+                        it.withStatusMessage("已恢复账户「${account.name}」")
                     }
                 },
                 onFailure = { error ->
                     interactionState.update {
-                        it.copy(statusMessage = error.message ?: "恢复账户失败")
+                        it.withStatusMessage(error.message ?: "恢复账户失败")
                     }
                 },
             )
@@ -426,8 +417,14 @@ class AssetsViewModel(
         interactionState.update { it.copy(isArchivedExpanded = !it.isArchivedExpanded) }
     }
 
-    fun clearStatusMessage() {
-        interactionState.update { it.copy(statusMessage = null) }
+    fun clearStatusMessage(expectedId: Long? = null) {
+        interactionState.update { state ->
+            if (expectedId == null || state.statusMessageId == expectedId) {
+                state.copy(statusMessage = null)
+            } else {
+                state
+            }
+        }
     }
 
     companion object {
