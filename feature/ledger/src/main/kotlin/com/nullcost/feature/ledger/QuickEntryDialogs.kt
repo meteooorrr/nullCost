@@ -59,6 +59,79 @@ const val QUICK_ENTRY_TIME_DIALOG_TAG: String = "quick_entry_time_dialog"
 
 fun quickEntryAccountOptionTag(accountId: Long): String = "quick_entry_account_option_$accountId"
 
+internal enum class AccountPickerMode {
+    SINGLE,
+    TRANSFER_SOURCE,
+    TRANSFER_TARGET,
+}
+
+@Composable
+internal fun QuickEntryDialogsHost(
+    uiState: QuickEntryUiState,
+    showDatePicker: Boolean,
+    showTimePicker: Boolean,
+    accountPickerMode: AccountPickerMode?,
+    onDateSelected: (Long) -> Unit,
+    onDismissDatePicker: () -> Unit,
+    onTimeSelected: (Int, Int) -> Unit,
+    onDismissTimePicker: () -> Unit,
+    onSelectAccount: (Long?) -> Unit,
+    onSelectSourceAccount: (Long) -> Unit,
+    onSelectTargetAccount: (Long) -> Unit,
+    onDismissAccountPicker: () -> Unit,
+) {
+    if (showDatePicker) {
+        QuickEntryDatePickerDialog(
+            initialEpochDay = uiState.selectedDateEpochDay,
+            onDateSelected = onDateSelected,
+            onDismiss = onDismissDatePicker,
+        )
+    }
+
+    if (showTimePicker) {
+        QuickEntryTimePickerDialog(
+            initialHour = uiState.selectedHour,
+            initialMinute = uiState.selectedMinute,
+            onTimeSelected = onTimeSelected,
+            onDismiss = onDismissTimePicker,
+        )
+    }
+
+    when (accountPickerMode) {
+        AccountPickerMode.SINGLE -> QuickEntryAccountPickerDialog(
+            title = "选择关联账户（可选）",
+            accounts = uiState.activeAccounts,
+            selectedAccountId = uiState.selectedAccountId,
+            allowUnlinked = true,
+            prioritizeLiabilities = false,
+            onSelectAccount = onSelectAccount,
+            onDismiss = onDismissAccountPicker,
+        )
+
+        AccountPickerMode.TRANSFER_SOURCE -> QuickEntryAccountPickerDialog(
+            title = if (uiState.selectedType == QuickEntryType.DEBT_REPAYMENT) "选择还款来源账户" else "选择转出账户",
+            accounts = uiState.activeAccounts,
+            selectedAccountId = uiState.sourceAccountId,
+            allowUnlinked = false,
+            prioritizeLiabilities = false,
+            onSelectAccount = { id -> if (id != null) onSelectSourceAccount(id) },
+            onDismiss = onDismissAccountPicker,
+        )
+
+        AccountPickerMode.TRANSFER_TARGET -> QuickEntryAccountPickerDialog(
+            title = if (uiState.selectedType == QuickEntryType.DEBT_REPAYMENT) "选择待还负债账户" else "选择转入账户",
+            accounts = uiState.activeAccounts,
+            selectedAccountId = uiState.targetAccountId,
+            allowUnlinked = false,
+            prioritizeLiabilities = uiState.selectedType == QuickEntryType.DEBT_REPAYMENT,
+            onSelectAccount = { id -> if (id != null) onSelectTargetAccount(id) },
+            onDismiss = onDismissAccountPicker,
+        )
+
+        null -> Unit
+    }
+}
+
 @Composable
 internal fun TransferAccountSection(
     uiState: QuickEntryUiState,

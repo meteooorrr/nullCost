@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarToday
@@ -65,6 +66,7 @@ import com.nullcost.core.ui.TransactionAmountText
 import com.nullcost.core.ui.components.CategoryIconBadge
 
 const val QUICK_ENTRY_SCREEN_TAG: String = "quick_entry_screen"
+const val QUICK_ENTRY_BACK_BUTTON_TAG: String = "quick_entry_back_button"
 const val QUICK_ENTRY_LIST_TAG: String = "quick_entry_list"
 const val QUICK_ENTRY_AMOUNT_INPUT_TAG: String = "quick_entry_amount_input"
 const val QUICK_ENTRY_AMOUNT_BACKSPACE_TAG: String = "quick_entry_amount_backspace"
@@ -87,12 +89,6 @@ fun quickEntryCategoryTag(categoryId: Long): String = "quick_entry_category_$cat
 fun quickEntryTagChipTag(tagId: Long): String = "quick_entry_tag_$tagId"
 
 fun quickEntryRecentItemTag(transactionId: Long): String = "quick_entry_recent_$transactionId"
-
-private enum class AccountPickerMode {
-    SINGLE,
-    TRANSFER_SOURCE,
-    TRANSFER_TARGET,
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -117,6 +113,7 @@ fun QuickEntryScreen(
     onTimeSelected: (Int, Int) -> Unit,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateBack: (() -> Unit)? = null,
 ) {
     var showKeypad by rememberSaveable { mutableStateOf(false) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
@@ -127,12 +124,7 @@ fun QuickEntryScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag(QUICK_ENTRY_SCREEN_TAG),
-        topBar = {
-            TopAppBar(
-                title = { Text(text = "记账") },
-                actions = { PrivacyEyeToggleButton() },
-            )
-        },
+        topBar = { QuickEntryTopBar(onNavigateBack = onNavigateBack) },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { innerPadding ->
         QuickEntryBodyContent(
@@ -184,6 +176,28 @@ fun QuickEntryScreen(
             accountPickerMode = null
         },
         onDismissAccountPicker = { accountPickerMode = null },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QuickEntryTopBar(onNavigateBack: (() -> Unit)?) {
+    TopAppBar(
+        title = { Text(text = "记账") },
+        navigationIcon = {
+            if (onNavigateBack != null) {
+                IconButton(
+                    onClick = onNavigateBack,
+                    modifier = Modifier.testTag(QUICK_ENTRY_BACK_BUTTON_TAG),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "返回账单",
+                    )
+                }
+            }
+        },
+        actions = { PrivacyEyeToggleButton() },
     )
 }
 
@@ -282,73 +296,6 @@ private fun QuickEntryBodyContent(
         item(key = "recent_transactions") {
             RecentTransactionsCard(items = uiState.recentTransactions)
         }
-    }
-}
-
-@Composable
-private fun QuickEntryDialogsHost(
-    uiState: QuickEntryUiState,
-    showDatePicker: Boolean,
-    showTimePicker: Boolean,
-    accountPickerMode: AccountPickerMode?,
-    onDateSelected: (Long) -> Unit,
-    onDismissDatePicker: () -> Unit,
-    onTimeSelected: (Int, Int) -> Unit,
-    onDismissTimePicker: () -> Unit,
-    onSelectAccount: (Long?) -> Unit,
-    onSelectSourceAccount: (Long) -> Unit,
-    onSelectTargetAccount: (Long) -> Unit,
-    onDismissAccountPicker: () -> Unit,
-) {
-    if (showDatePicker) {
-        QuickEntryDatePickerDialog(
-            initialEpochDay = uiState.selectedDateEpochDay,
-            onDateSelected = onDateSelected,
-            onDismiss = onDismissDatePicker,
-        )
-    }
-
-    if (showTimePicker) {
-        QuickEntryTimePickerDialog(
-            initialHour = uiState.selectedHour,
-            initialMinute = uiState.selectedMinute,
-            onTimeSelected = onTimeSelected,
-            onDismiss = onDismissTimePicker,
-        )
-    }
-
-    when (accountPickerMode) {
-        AccountPickerMode.SINGLE -> QuickEntryAccountPickerDialog(
-            title = "选择关联账户（可选）",
-            accounts = uiState.activeAccounts,
-            selectedAccountId = uiState.selectedAccountId,
-            allowUnlinked = true,
-            prioritizeLiabilities = false,
-            onSelectAccount = onSelectAccount,
-            onDismiss = onDismissAccountPicker,
-        )
-
-        AccountPickerMode.TRANSFER_SOURCE -> QuickEntryAccountPickerDialog(
-            title = if (uiState.selectedType == QuickEntryType.DEBT_REPAYMENT) "选择还款来源账户" else "选择转出账户",
-            accounts = uiState.activeAccounts,
-            selectedAccountId = uiState.sourceAccountId,
-            allowUnlinked = false,
-            prioritizeLiabilities = false,
-            onSelectAccount = { id -> if (id != null) onSelectSourceAccount(id) },
-            onDismiss = onDismissAccountPicker,
-        )
-
-        AccountPickerMode.TRANSFER_TARGET -> QuickEntryAccountPickerDialog(
-            title = if (uiState.selectedType == QuickEntryType.DEBT_REPAYMENT) "选择待还负债账户" else "选择转入账户",
-            accounts = uiState.activeAccounts,
-            selectedAccountId = uiState.targetAccountId,
-            allowUnlinked = false,
-            prioritizeLiabilities = uiState.selectedType == QuickEntryType.DEBT_REPAYMENT,
-            onSelectAccount = { id -> if (id != null) onSelectTargetAccount(id) },
-            onDismiss = onDismissAccountPicker,
-        )
-
-        null -> Unit
     }
 }
 

@@ -90,8 +90,7 @@ class QuickEntryScreenUiTest {
         database.close()
     }
 
-    @Test
-    fun rendersAllFourTypesAndLogsUnlinkedExpenseViaTapCategoryToSave() {
+    private fun launchQuickEntryFromLedgerHome() {
         composeRule.setContent {
             NullCostTheme {
                 val privacyController = rememberPrivacyMaskController()
@@ -100,6 +99,17 @@ class QuickEntryScreenUiTest {
                 }
             }
         }
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(LEDGER_HOME_ADD_FAB_TAG)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithTag(LEDGER_HOME_ADD_FAB_TAG).performClick()
+    }
+
+    @Test
+    fun rendersAllFourTypesAndLogsUnlinkedExpenseViaTapCategoryToSave() {
+        launchQuickEntryFromLedgerHome()
 
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             composeRule.onAllNodesWithTag(quickEntryCategoryTag(foodCategoryId))
@@ -131,14 +141,7 @@ class QuickEntryScreenUiTest {
 
     @Test
     fun logsLinkedExpenseWithNoteTagsAccountAndSupportsPrivacyMask() {
-        composeRule.setContent {
-            NullCostTheme {
-                val privacyController = rememberPrivacyMaskController()
-                ProvidePrivacyMask(controller = privacyController) {
-                    LedgerRoute(repository = repository)
-                }
-            }
-        }
+        launchQuickEntryFromLedgerHome()
 
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             composeRule.onAllNodesWithTag(quickEntryCategoryTag(foodCategoryId))
@@ -193,14 +196,7 @@ class QuickEntryScreenUiTest {
 
     @Test
     fun switchesToDebtRepaymentAndUpdatesSourceAssetAndCreditCardBalances() {
-        composeRule.setContent {
-            NullCostTheme {
-                val privacyController = rememberPrivacyMaskController()
-                ProvidePrivacyMask(controller = privacyController) {
-                    LedgerRoute(repository = repository)
-                }
-            }
-        }
+        launchQuickEntryFromLedgerHome()
 
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             composeRule.onAllNodesWithTag(quickEntryTypeTabTag(QuickEntryType.DEBT_REPAYMENT))
