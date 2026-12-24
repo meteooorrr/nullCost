@@ -25,9 +25,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.nullcost.core.ui.NullCostTheme
+import com.nullcost.core.ui.ProvidePrivacyMask
+import com.nullcost.core.ui.rememberPrivacyMaskController
 import com.nullcost.feature.assets.ASSETS_ROUTE
 import com.nullcost.feature.assets.AssetsRoute
 import com.nullcost.feature.ledger.LEDGER_ROUTE
+import com.nullcost.feature.ledger.LedgerRepository
 import com.nullcost.feature.ledger.LedgerRoute
 import com.nullcost.feature.settings.CategoryTagRepository
 import com.nullcost.feature.settings.SETTINGS_ROUTE
@@ -41,9 +44,13 @@ class MainActivity : ComponentActivity() {
         val container = (application as NullCostApplication).container
         setContent {
             NullCostTheme {
-                NullCostAppShell(
-                    categoryTagRepository = container.categoryTagRepository,
-                )
+                val privacyController = rememberPrivacyMaskController()
+                ProvidePrivacyMask(controller = privacyController) {
+                    NullCostAppShell(
+                        ledgerRepository = container.ledgerRepository,
+                        categoryTagRepository = container.categoryTagRepository,
+                    )
+                }
             }
         }
     }
@@ -62,6 +69,7 @@ private enum class TopDestination(
 
 @Composable
 fun NullCostAppShell(
+    ledgerRepository: LedgerRepository? = null,
     categoryTagRepository: CategoryTagRepository? = null,
 ) {
     val navController = rememberNavController()
@@ -101,7 +109,7 @@ fun NullCostAppShell(
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding),
         ) {
-            composable(LEDGER_ROUTE) { LedgerRoute() }
+            composable(LEDGER_ROUTE) { LedgerRoute(repository = ledgerRepository) }
             composable(STATS_ROUTE) { StatsRoute() }
             composable(ASSETS_ROUTE) { AssetsRoute() }
             composable(SETTINGS_ROUTE) { SettingsRoute(repository = categoryTagRepository) }

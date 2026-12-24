@@ -5,6 +5,7 @@ import com.nullcost.core.database.DatabaseContract
 import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.NullCostDatabaseFactory
 import com.nullcost.core.storage.StorageDirectorySpec
+import com.nullcost.feature.ledger.LedgerRepository
 import com.nullcost.feature.settings.CategoryTagRepository
 
 /**
@@ -23,6 +24,10 @@ class AppContainer(
             context = appContext,
             databaseName = databaseName,
         )
+    }
+
+    val ledgerRepository: LedgerRepository by lazy {
+        LedgerRepository(database = database)
     }
 
     val categoryTagRepository: CategoryTagRepository by lazy {
