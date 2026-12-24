@@ -261,4 +261,78 @@ class QuickEntryViewModelTest {
         assertEquals(listOf(salaryCategoryId), incomeState.currentCategories.map { it.id })
         assertFalse(incomeState.selectedType.requiresDualAccounts)
     }
+
+    @Test
+    fun defaultDateTimeTracksSystemClockAcrossEntriesAndResetsAfterCustomEntry() = runBlocking {
+        var currentClockMillis = LocalDate.of(2026, 12, 24)
+            .atTime(13, 30)
+            .atZone(fixedZone)
+            .toInstant()
+            .toEpochMilli()
+        val liveRepo = LedgerRepository(database = database, clock = { currentClockMillis })
+        val liveVm = QuickEntryViewModel(
+            repository = liveRepo,
+            clock = { currentClockMillis },
+            zoneId = fixedZone,
+        )
+        withTimeout(5_000L) { liveVm.uiState.first { it.expenseCategories.isNotEmpty() } }
+
+        // Advance clock 5 minutes later and simulate re-entering quick entry from home.
+        currentClockMillis = LocalDate.of(2026, 12, 24)
+            .atTime(13, 35)
+            .atZone(fixedZone)
+            .toInstant()
+            .toEpochMilli()
+        liveVm.refreshDefaultDateTimeIfAuto()
+        val refreshed = withTimeout(5_000L) {
+            liveVm.uiState.first { it.selectedHour == 13 && it.selectedMinute == 35 }
+        }
+        assertEquals("13:35", refreshed.timeDisplayLabel)
+
+        // Advance clock 2 more minutes while user types; auto mode uses live submit time (13:37).
+        currentClockMillis = LocalDate.of(2026, 12, 24)
+            .atTime(13, 37)
+            .atZone(fixedZone)
+            .toInstant()
+            .toEpochMilli()
+        liveVm.onAmountInputChange("10")
+        liveVm.onCategoryTapped(foodCategoryId)
+        val afterFirst = withTimeout(5_000L) {
+            liveVm.uiState.first { it.recentTransactions.size == 1 && it.amountInput.isEmpty() }
+        }
+        assertEquals("13:37", afterFirst.timeDisplayLabel)
+        assertEquals(currentClockMillis, liveRepo.observeRecentTransactions().first().first().occurredAtEpochMillis)
+
+        // User picks a custom yesterday time; refreshDefaultDateTimeIfAuto must NOT overwrite it.
+        val yesterday = LocalDate.of(2026, 12, 23).toEpochDay()
+        liveVm.onDateSelected(yesterday)
+        liveVm.onTimeSelected(9, 15)
+        currentClockMillis = LocalDate.of(2026, 12, 24)
+            .atTime(14, 5)
+            .atZone(fixedZone)
+            .toInstant()
+            .toEpochMilli()
+        liveVm.refreshDefaultDateTimeIfAuto()
+        val preserved = withTimeout(5_000L) {
+            liveVm.uiState.first {
+                it.selectedDateEpochDay == yesterday && it.selectedHour == 9 && it.selectedMinute == 15
+            }
+        }
+        assertEquals("09:15", preserved.timeDisplayLabel)
+
+        // Submit custom entry -> persisted at yesterday 09:15, then draft resets back to live 14:05.
+        liveVm.onAmountInputChange("25")
+        liveVm.onCategoryTapped(foodCategoryId)
+        val afterCustom = withTimeout(5_000L) {
+            liveVm.uiState.first { it.recentTransactions.size == 2 && it.selectedHour == 14 && it.selectedMinute == 5 }
+        }
+        assertEquals(LocalDate.of(2026, 12, 24).toEpochDay(), afterCustom.selectedDateEpochDay)
+
+        val stored = liveRepo.observeRecentTransactions().first()
+        val customEntry = stored.first { it.amount == Money.ofCents(2_500L) }
+        val customZoned = Instant.ofEpochMilli(customEntry.occurredAtEpochMillis).atZone(fixedZone)
+        assertEquals(yesterday, customEntry.localDateEpochDay)
+        assertEquals(9, customZoned.hour)
+        assertEquals(15, customZoned.minute)
+    }
 }

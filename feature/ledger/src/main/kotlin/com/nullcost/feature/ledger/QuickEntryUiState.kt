@@ -131,6 +131,7 @@ internal data class LocalQuickEntryDraftState(
     val selectedDateEpochDay: Long,
     val selectedHour: Int,
     val selectedMinute: Int,
+    val hasCustomDateTime: Boolean = false,
     val note: String = "",
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null,
@@ -147,16 +148,27 @@ internal fun validateAndBuildQuickEntryDraft(
     state: QuickEntryUiState,
     draft: LocalQuickEntryDraftState,
     overrideCategoryId: Long?,
+    nowMillis: Long,
     zoneId: ZoneId,
 ): DraftValidationResult {
     val amount = AmountInputFormatter.parsePositiveAmount(draft.amountInput)
         ?: return DraftValidationResult(errorMessage = "请输入大于 0 的金额")
 
-    val occurredAt = LocalDate.ofEpochDay(draft.selectedDateEpochDay)
-        .atTime(draft.selectedHour, draft.selectedMinute)
-        .atZone(zoneId)
-        .toInstant()
-        .toEpochMilli()
+    val nowZoned = Instant.ofEpochMilli(nowMillis).atZone(zoneId)
+    val effectiveEpochDay = if (draft.hasCustomDateTime) {
+        draft.selectedDateEpochDay
+    } else {
+        nowZoned.toLocalDate().toEpochDay()
+    }
+    val occurredAt = if (draft.hasCustomDateTime) {
+        LocalDate.ofEpochDay(draft.selectedDateEpochDay)
+            .atTime(draft.selectedHour, draft.selectedMinute)
+            .atZone(zoneId)
+            .toInstant()
+            .toEpochMilli()
+    } else {
+        nowMillis
+    }
 
     val validTagIds = draft.selectedTagIds
         .filter { id -> state.activeTags.any { it.id == id } }
@@ -168,6 +180,7 @@ internal fun validateAndBuildQuickEntryDraft(
             draft = draft,
             amount = amount,
             occurredAt = occurredAt,
+            localDateEpochDay = effectiveEpochDay,
             categoryId = overrideCategoryId ?: draft.selectedCategoryId,
             tagIds = validTagIds,
         )
@@ -177,6 +190,7 @@ internal fun validateAndBuildQuickEntryDraft(
             draft = draft,
             amount = amount,
             occurredAt = occurredAt,
+            localDateEpochDay = effectiveEpochDay,
             tagIds = validTagIds,
         )
     }
@@ -187,6 +201,7 @@ private fun validateStandardQuickDraft(
     draft: LocalQuickEntryDraftState,
     amount: Money,
     occurredAt: Long,
+    localDateEpochDay: Long,
     categoryId: Long?,
     tagIds: List<Long>,
 ): DraftValidationResult {
@@ -201,7 +216,7 @@ private fun validateStandardQuickDraft(
             type = draft.selectedType.transactionType,
             amount = amount,
             occurredAtEpochMillis = occurredAt,
-            localDateEpochDay = draft.selectedDateEpochDay,
+            localDateEpochDay = localDateEpochDay,
             categoryId = category.id,
             accountId = linkedAccount?.id,
             targetAccountId = null,
@@ -217,6 +232,7 @@ private fun validateTransferQuickDraft(
     draft: LocalQuickEntryDraftState,
     amount: Money,
     occurredAt: Long,
+    localDateEpochDay: Long,
     tagIds: List<Long>,
 ): DraftValidationResult {
     val source = state.activeAccounts.firstOrNull { it.id == draft.sourceAccountId }
@@ -238,7 +254,7 @@ private fun validateTransferQuickDraft(
             type = draft.selectedType.transactionType,
             amount = amount,
             occurredAtEpochMillis = occurredAt,
-            localDateEpochDay = draft.selectedDateEpochDay,
+            localDateEpochDay = localDateEpochDay,
             categoryId = null,
             accountId = source.id,
             targetAccountId = target.id,

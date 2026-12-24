@@ -99,7 +99,10 @@ fun LedgerRoute(
         homeViewModel = homeViewModel,
         quickEntryViewModel = quickEntryViewModel,
         editViewModel = editViewModel,
-        onOpenQuickEntry = { routeMode = LedgerRouteMode.QUICK_ENTRY },
+        onOpenQuickEntry = {
+            quickEntryViewModel.refreshDefaultDateTimeIfAuto()
+            routeMode = LedgerRouteMode.QUICK_ENTRY
+        },
         onOpenEdit = { transactionId ->
             editingTransactionId = transactionId
             editSessionKey++

@@ -163,15 +163,41 @@ class QuickEntryViewModel(
         }
     }
 
+    fun refreshDefaultDateTimeIfAuto() {
+        val nowZoned = Instant.ofEpochMilli(clock()).atZone(zoneId)
+        draftState.update { current ->
+            if (current.hasCustomDateTime) {
+                current
+            } else {
+                current.copy(
+                    selectedDateEpochDay = nowZoned.toLocalDate().toEpochDay(),
+                    selectedHour = nowZoned.hour,
+                    selectedMinute = nowZoned.minute,
+                )
+            }
+        }
+    }
+
     fun onDateSelected(epochDay: Long) {
-        draftState.update { it.copy(selectedDateEpochDay = epochDay, errorMessage = null) }
+        draftState.update {
+            it.copy(
+                selectedDateEpochDay = epochDay,
+                hasCustomDateTime = true,
+                errorMessage = null,
+            )
+        }
     }
 
     fun onTimeSelected(hour: Int, minute: Int) {
         val validHour = hour.coerceIn(0, 23)
         val validMinute = minute.coerceIn(0, 59)
         draftState.update {
-            it.copy(selectedHour = validHour, selectedMinute = validMinute, errorMessage = null)
+            it.copy(
+                selectedHour = validHour,
+                selectedMinute = validMinute,
+                hasCustomDateTime = true,
+                errorMessage = null,
+            )
         }
     }
 
@@ -184,6 +210,7 @@ class QuickEntryViewModel(
             state = state,
             draft = draft,
             overrideCategoryId = overrideCategoryId,
+            nowMillis = clock(),
             zoneId = zoneId,
         )
         if (validationResult.errorMessage != null || validationResult.txDraft == null) {
@@ -198,11 +225,16 @@ class QuickEntryViewModel(
         viewModelScope.launch {
             runCatching { repository.recordTransaction(txDraft) }.fold(
                 onSuccess = {
+                    val refreshedNow = Instant.ofEpochMilli(clock()).atZone(zoneId)
                     draftState.update { current ->
                         current.copy(
                             amountInput = "",
                             selectedCategoryId = null,
                             selectedTagIds = emptySet(),
+                            selectedDateEpochDay = refreshedNow.toLocalDate().toEpochDay(),
+                            selectedHour = refreshedNow.hour,
+                            selectedMinute = refreshedNow.minute,
+                            hasCustomDateTime = false,
                             note = "",
                             isSubmitting = false,
                             errorMessage = null,
