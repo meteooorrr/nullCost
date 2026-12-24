@@ -2,7 +2,7 @@ package com.nullcost.core.database
 
 /**
  * Immutable Room database contract constants.
- * Entities, DAOs, and explicit Migrations will be implemented in F-002.
+ * Schema upgrades MUST append explicit migrations to [NullCostMigrations] and commit exported schema JSONs.
  */
 object DatabaseContract {
     const val DATABASE_NAME: String = "nullcost.db"

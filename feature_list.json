@@ -77,8 +77,8 @@
       ],
       "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 -Module :core:database",
       "gate_level": "fast",
-      "passes": false,
-      "evidence_commit": null
+      "passes": true,
+      "evidence_commit": "F-002-verified"
     },
     {
       "id": "F-003",
