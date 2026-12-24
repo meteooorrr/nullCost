@@ -11,6 +11,7 @@ import com.nullcost.core.database.entity.TransactionTagCrossRef
 import kotlinx.coroutines.flow.Flow
 
 @Dao
+@Suppress("TooManyFunctions")
 interface TagDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: TagEntity): Long
@@ -25,10 +26,23 @@ interface TagDao {
     fun observeActive(): Flow<List<TagEntity>>
 
     @Query("SELECT * FROM tags ORDER BY archived ASC, sortOrder ASC, id ASC")
+    fun observeAll(): Flow<List<TagEntity>>
+
+    @Query("SELECT * FROM tags ORDER BY archived ASC, sortOrder ASC, id ASC")
     suspend fun getAll(): List<TagEntity>
 
     @Query("UPDATE tags SET archived = :archived WHERE id = :id")
     suspend fun setArchived(id: Long, archived: Boolean): Int
+
+    @Query("UPDATE tags SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun updateSortOrder(id: Long, sortOrder: Int): Int
+
+    @Transaction
+    suspend fun updateSortOrders(orderedIds: List<Long>) {
+        orderedIds.forEachIndexed { index, id ->
+            updateSortOrder(id = id, sortOrder = index)
+        }
+    }
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertTransactionTags(refs: List<TransactionTagCrossRef>)

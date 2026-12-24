@@ -1,17 +1,331 @@
 package com.nullcost.feature.settings
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nullcost.core.ui.NullCostTheme
+import com.nullcost.core.ui.components.ConfirmActionDialog
 
 const val SETTINGS_ROUTE: String = "settings"
+const val SETTINGS_HUB_TAG: String = "settings_hub_screen"
+const val SETTINGS_ENTRY_CATEGORIES_TAG: String = "settings_entry_categories"
+const val SETTINGS_ENTRY_TAGS_TAG: String = "settings_entry_tags"
+const val SETTINGS_BACK_BUTTON_TAG: String = "settings_back_button"
+
+private enum class SettingsSection {
+    HUB,
+    CATEGORIES,
+    TAGS,
+}
 
 @Composable
-fun SettingsRoute(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+fun SettingsRoute(
+    modifier: Modifier = Modifier,
+    repository: CategoryTagRepository? = null,
+) {
+    if (repository == null) {
+        SettingsFallbackHub(modifier = modifier)
+        return
+    }
+
+    val viewModel: CategoryTagManagementViewModel = viewModel(
+        factory = CategoryTagManagementViewModel.factory(repository),
+    )
+    val uiState by viewModel.uiState.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var currentSection by rememberSaveable { mutableStateOf(SettingsSection.HUB) }
+
+    LaunchedEffect(uiState.feedbackMessage) {
+        val message = uiState.feedbackMessage
+        if (message != null) {
+            snackbarHostState.showSnackbar(message = message)
+            viewModel.clearFeedbackMessage()
+        }
+    }
+
+    when (currentSection) {
+        SettingsSection.HUB -> SettingsHubScreen(
+            uiState = uiState,
+            snackbarHostState = snackbarHostState,
+            onOpenCategories = { currentSection = SettingsSection.CATEGORIES },
+            onOpenTags = { currentSection = SettingsSection.TAGS },
+            modifier = modifier,
+        )
+
+        SettingsSection.CATEGORIES -> CategoryManagementScreen(
+            uiState = uiState,
+            snackbarHostState = snackbarHostState,
+            onBack = { currentSection = SettingsSection.HUB },
+            onSelectType = viewModel::selectCategoryType,
+            onAddCategory = { viewModel.openCategoryEditor(existing = null) },
+            onEditCategory = { viewModel.openCategoryEditor(existing = it) },
+            onMoveCategory = viewModel::moveCategory,
+            onArchiveCategory = { viewModel.requestArchiveCategory(it) },
+            onRestoreCategory = viewModel::restoreCategory,
+            modifier = modifier,
+        )
+
+        SettingsSection.TAGS -> TagManagementScreen(
+            uiState = uiState,
+            snackbarHostState = snackbarHostState,
+            onBack = { currentSection = SettingsSection.HUB },
+            onAddTag = { viewModel.openTagEditor(existing = null) },
+            onEditTag = { viewModel.openTagEditor(existing = it) },
+            onMoveTag = viewModel::moveTag,
+            onArchiveTag = { viewModel.requestArchiveTag(it) },
+            onRestoreTag = viewModel::restoreTag,
+            modifier = modifier,
+        )
+    }
+
+    SettingsManagementDialogs(
+        uiState = uiState,
+        viewModel = viewModel,
+    )
+}
+
+@Composable
+private fun SettingsManagementDialogs(
+    uiState: CategoryTagUiState,
+    viewModel: CategoryTagManagementViewModel,
+) {
+    uiState.categoryEditor?.let { editor ->
+        CategoryEditorDialog(
+            editor = editor,
+            onNameChange = { viewModel.updateCategoryEditor(name = it) },
+            onIconSelect = { viewModel.updateCategoryEditor(iconKey = it) },
+            onColorSelect = { viewModel.updateCategoryEditor(colorArgb = it) },
+            onSave = viewModel::saveCategoryEditor,
+            onDismiss = viewModel::dismissEditor,
+        )
+    }
+
+    uiState.tagEditor?.let { editor ->
+        TagEditorDialog(
+            editor = editor,
+            onNameChange = { viewModel.updateTagEditor(name = it) },
+            onColorSelect = { viewModel.updateTagEditor(colorArgb = it) },
+            onSave = viewModel::saveTagEditor,
+            onDismiss = viewModel::dismissEditor,
+        )
+    }
+
+    uiState.pendingArchiveCategory?.let { category ->
+        ConfirmActionDialog(
+            title = "停用分类「${category.name}」？",
+            message = "停用后将从快捷记账列表中隐藏，但历史流水记录与统计报表完全不受影响，随时可恢复启用。",
+            confirmLabel = "确认停用",
+            onConfirm = viewModel::confirmArchiveCategory,
+            onDismiss = { viewModel.requestArchiveCategory(null) },
+        )
+    }
+
+    uiState.pendingArchiveTag?.let { tag ->
+        ConfirmActionDialog(
+            title = "停用标签「${tag.name}」？",
+            message = "停用后将不再出现在新建标签选项中，已关联的历史流水不受影响，随时可恢复启用。",
+            confirmLabel = "确认停用",
+            onConfirm = viewModel::confirmArchiveTag,
+            onDismiss = { viewModel.requestArchiveTag(null) },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsHubScreen(
+    uiState: CategoryTagUiState,
+    snackbarHostState: SnackbarHostState,
+    onOpenCategories: () -> Unit,
+    onOpenTags: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = NullCostTheme.spacing
+    val tagSubtitle = if (uiState.activeTags.isEmpty()) {
+        "暂无启用标签，点击新增"
+    } else {
+        "已启用 ${uiState.activeTags.size} 个标签"
+    }
+
+    Scaffold(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag(SETTINGS_HUB_TAG),
+        topBar = {
+            TopAppBar(title = { Text(text = "设置") })
+        },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = spacing.lg, vertical = spacing.md),
+            verticalArrangement = Arrangement.spacedBy(spacing.lg),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                Text(
+                    text = "账本配置",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 1.dp,
+                ) {
+                    Column {
+                        SettingsEntryRow(
+                            icon = Icons.Outlined.Category,
+                            title = "快捷分类管理",
+                            subtitle = "支出 ${uiState.activeExpenseCount} 项 · 收入 ${uiState.activeIncomeCount} 项",
+                            onClick = onOpenCategories,
+                            modifier = Modifier.testTag(SETTINGS_ENTRY_CATEGORIES_TAG),
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = spacing.lg),
+                            color = NullCostTheme.colors.subtleDivider,
+                        )
+                        SettingsEntryRow(
+                            icon = Icons.AutoMirrored.Outlined.Label,
+                            title = "可选标签管理",
+                            subtitle = tagSubtitle,
+                            onClick = onOpenTags,
+                            modifier = Modifier.testTag(SETTINGS_ENTRY_TAGS_TAG),
+                        )
+                    }
+                }
+            }
+
+            OfflinePrivacyBanner()
+        }
+    }
+}
+
+@Composable
+private fun SettingsEntryRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = NullCostTheme.spacing
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = spacing.lg, vertical = spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        Surface(
+            modifier = Modifier.size(40.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun OfflinePrivacyBanner() {
+    val spacing = NullCostTheme.spacing
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier.padding(spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Shield,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = "100% 离线本地存储 · 停用分类或标签仅隐藏入口，不影响历史账单统计",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsFallbackHub(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag(SETTINGS_HUB_TAG),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(text = "nullCost · 设置")
     }
 }

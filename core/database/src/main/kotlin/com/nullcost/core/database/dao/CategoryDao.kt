@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.nullcost.core.database.entity.CategoryEntity
 import com.nullcost.core.model.CategoryType
@@ -52,4 +53,11 @@ interface CategoryDao {
 
     @Query("UPDATE categories SET sortOrder = :sortOrder WHERE id = :id")
     suspend fun updateSortOrder(id: Long, sortOrder: Int): Int
+
+    @Transaction
+    suspend fun updateSortOrders(orderedIds: List<Long>) {
+        orderedIds.forEachIndexed { index, id ->
+            updateSortOrder(id = id, sortOrder = index)
+        }
+    }
 }

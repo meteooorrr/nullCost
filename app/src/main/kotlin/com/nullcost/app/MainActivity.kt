@@ -3,6 +3,7 @@ package com.nullcost.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -15,6 +16,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -27,6 +29,7 @@ import com.nullcost.feature.assets.ASSETS_ROUTE
 import com.nullcost.feature.assets.AssetsRoute
 import com.nullcost.feature.ledger.LEDGER_ROUTE
 import com.nullcost.feature.ledger.LedgerRoute
+import com.nullcost.feature.settings.CategoryTagRepository
 import com.nullcost.feature.settings.SETTINGS_ROUTE
 import com.nullcost.feature.settings.SettingsRoute
 import com.nullcost.feature.stats.STATS_ROUTE
@@ -35,9 +38,12 @@ import com.nullcost.feature.stats.StatsRoute
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val container = (application as NullCostApplication).container
         setContent {
             NullCostTheme {
-                NullCostAppShell()
+                NullCostAppShell(
+                    categoryTagRepository = container.categoryTagRepository,
+                )
             }
         }
     }
@@ -55,10 +61,16 @@ private enum class TopDestination(
 }
 
 @Composable
-fun NullCostAppShell() {
+fun NullCostAppShell(
+    categoryTagRepository: CategoryTagRepository? = null,
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+
+    LaunchedEffect(categoryTagRepository) {
+        categoryTagRepository?.ensureDefaultCategoriesSeeded()
+    }
 
     Scaffold(
         bottomBar = {
@@ -85,12 +97,14 @@ fun NullCostAppShell() {
         NavHost(
             navController = navController,
             startDestination = LEDGER_ROUTE,
-            modifier = Modifier.padding(innerPadding),
+            modifier = Modifier
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
         ) {
             composable(LEDGER_ROUTE) { LedgerRoute() }
             composable(STATS_ROUTE) { StatsRoute() }
             composable(ASSETS_ROUTE) { AssetsRoute() }
-            composable(SETTINGS_ROUTE) { SettingsRoute() }
+            composable(SETTINGS_ROUTE) { SettingsRoute(repository = categoryTagRepository) }
         }
     }
 }
