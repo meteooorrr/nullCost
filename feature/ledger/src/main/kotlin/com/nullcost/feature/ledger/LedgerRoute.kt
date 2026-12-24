@@ -29,7 +29,21 @@ private enum class LedgerRouteMode {
     HOME,
     QUICK_ENTRY,
     EDIT_TRANSACTION,
+    RECYCLE_BIN,
 }
+
+private class LedgerRouteViewModels(
+    val home: LedgerHomeViewModel,
+    val quickEntry: QuickEntryViewModel,
+    val edit: TransactionEditViewModel,
+    val recycleBin: RecycleBinViewModel,
+)
+
+private class LedgerRouteSnackbars(
+    val home: SnackbarHostState,
+    val quickEntry: SnackbarHostState,
+    val recycleBin: SnackbarHostState,
+)
 
 @Composable
 fun LedgerRoute(
@@ -45,25 +59,27 @@ fun LedgerRoute(
         return
     }
 
-    val homeViewModel: LedgerHomeViewModel = viewModel(
-        factory = LedgerHomeViewModel.factory(repository = repository, clock = clock, zoneId = zoneId),
+    val viewModels = rememberLedgerRouteViewModels(
+        repository = repository,
+        clock = clock,
+        zoneId = zoneId,
     )
-    val quickEntryViewModel: QuickEntryViewModel = viewModel(
-        factory = QuickEntryViewModel.factory(repository = repository, clock = clock, zoneId = zoneId),
-    )
-    val editViewModel: TransactionEditViewModel = viewModel(
-        factory = TransactionEditViewModel.factory(repository = repository, clock = clock, zoneId = zoneId),
-    )
+    val snackbars = remember {
+        LedgerRouteSnackbars(
+            home = SnackbarHostState(),
+            quickEntry = SnackbarHostState(),
+            recycleBin = SnackbarHostState(),
+        )
+    }
 
     var routeMode by rememberSaveable { mutableStateOf(LedgerRouteMode.HOME) }
     var editingTransactionId by rememberSaveable { mutableStateOf<Long?>(null) }
     var editSessionKey by rememberSaveable { mutableIntStateOf(0) }
 
-    val homeState by homeViewModel.uiState.collectAsState()
-    val quickEntryState by quickEntryViewModel.uiState.collectAsState()
-    val editState by editViewModel.uiState.collectAsState()
-    val homeSnackbarHostState = remember { SnackbarHostState() }
-    val quickEntrySnackbarHostState = remember { SnackbarHostState() }
+    val homeState by viewModels.home.uiState.collectAsState()
+    val quickEntryState by viewModels.quickEntry.uiState.collectAsState()
+    val editState by viewModels.edit.uiState.collectAsState()
+    val recycleBinState by viewModels.recycleBin.uiState.collectAsState()
 
     BackHandler(enabled = routeMode != LedgerRouteMode.HOME) {
         editingTransactionId = null
@@ -71,19 +87,19 @@ fun LedgerRoute(
     }
 
     LedgerRouteEffects(
+        routeMode = routeMode,
         homeMessage = homeState.statusMessage,
         quickEntryMessage = quickEntryState.statusMessage,
+        recycleBinMessage = recycleBinState.statusMessage,
         editCompletedMessage = editState.saveCompletedMessage,
         hideAmounts = LocalHideAmounts.current,
-        homeSnackbarHostState = homeSnackbarHostState,
-        quickEntrySnackbarHostState = quickEntrySnackbarHostState,
-        onClearHomeMessage = homeViewModel::clearStatusMessage,
-        onClearQuickEntryMessage = quickEntryViewModel::clearStatusMessage,
+        snackbars = snackbars,
+        viewModels = viewModels,
         onEditCompleted = { message ->
-            editViewModel.clearSaveCompletedMessage()
+            viewModels.edit.clearSaveCompletedMessage()
             editingTransactionId = null
             routeMode = LedgerRouteMode.HOME
-            homeViewModel.showStatusMessage(message)
+            viewModels.home.showStatusMessage(message)
         },
     )
 
@@ -94,13 +110,11 @@ fun LedgerRoute(
         homeState = homeState,
         quickEntryState = quickEntryState,
         editState = editState,
-        homeSnackbarHostState = homeSnackbarHostState,
-        quickEntrySnackbarHostState = quickEntrySnackbarHostState,
-        homeViewModel = homeViewModel,
-        quickEntryViewModel = quickEntryViewModel,
-        editViewModel = editViewModel,
+        recycleBinState = recycleBinState,
+        snackbars = snackbars,
+        viewModels = viewModels,
         onOpenQuickEntry = {
-            quickEntryViewModel.refreshDefaultDateTimeIfAuto()
+            viewModels.quickEntry.refreshDefaultDateTimeIfAuto()
             routeMode = LedgerRouteMode.QUICK_ENTRY
         },
         onOpenEdit = { transactionId ->
@@ -108,12 +122,41 @@ fun LedgerRoute(
             editSessionKey++
             routeMode = LedgerRouteMode.EDIT_TRANSACTION
         },
+        onOpenRecycleBin = { routeMode = LedgerRouteMode.RECYCLE_BIN },
         onReturnHome = {
             editingTransactionId = null
             routeMode = LedgerRouteMode.HOME
         },
         modifier = modifier,
     )
+}
+
+@Composable
+private fun rememberLedgerRouteViewModels(
+    repository: LedgerRepository,
+    clock: () -> Long,
+    zoneId: ZoneId,
+): LedgerRouteViewModels {
+    val home: LedgerHomeViewModel = viewModel(
+        factory = LedgerHomeViewModel.factory(repository = repository, clock = clock, zoneId = zoneId),
+    )
+    val quickEntry: QuickEntryViewModel = viewModel(
+        factory = QuickEntryViewModel.factory(repository = repository, clock = clock, zoneId = zoneId),
+    )
+    val edit: TransactionEditViewModel = viewModel(
+        factory = TransactionEditViewModel.factory(repository = repository, clock = clock, zoneId = zoneId),
+    )
+    val recycleBin: RecycleBinViewModel = viewModel(
+        factory = RecycleBinViewModel.factory(repository = repository, clock = clock, zoneId = zoneId),
+    )
+    return remember(home, quickEntry, edit, recycleBin) {
+        LedgerRouteViewModels(
+            home = home,
+            quickEntry = quickEntry,
+            edit = edit,
+            recycleBin = recycleBin,
+        )
+    }
 }
 
 @Composable
@@ -124,45 +167,46 @@ private fun LedgerRouteBody(
     homeState: LedgerHomeUiState,
     quickEntryState: QuickEntryUiState,
     editState: TransactionEditUiState,
-    homeSnackbarHostState: SnackbarHostState,
-    quickEntrySnackbarHostState: SnackbarHostState,
-    homeViewModel: LedgerHomeViewModel,
-    quickEntryViewModel: QuickEntryViewModel,
-    editViewModel: TransactionEditViewModel,
+    recycleBinState: RecycleBinUiState,
+    snackbars: LedgerRouteSnackbars,
+    viewModels: LedgerRouteViewModels,
     onOpenQuickEntry: () -> Unit,
     onOpenEdit: (Long) -> Unit,
+    onOpenRecycleBin: () -> Unit,
     onReturnHome: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when (routeMode) {
         LedgerRouteMode.HOME -> LedgerHomeScreen(
             uiState = homeState,
-            snackbarHostState = homeSnackbarHostState,
-            onPreviousMonth = homeViewModel::previousMonth,
-            onNextMonth = homeViewModel::nextMonth,
-            onSelectYearMonth = homeViewModel::selectYearMonth,
-            onJumpToCurrentMonth = homeViewModel::jumpToCurrentMonth,
-            onTransactionClick = homeViewModel::openTransactionDetail,
-            onDismissDetail = homeViewModel::dismissTransactionDetail,
+            snackbarHostState = snackbars.home,
+            onPreviousMonth = viewModels.home::previousMonth,
+            onNextMonth = viewModels.home::nextMonth,
+            onSelectYearMonth = viewModels.home::selectYearMonth,
+            onJumpToCurrentMonth = viewModels.home::jumpToCurrentMonth,
+            onTransactionClick = viewModels.home::openTransactionDetail,
+            onDismissDetail = viewModels.home::dismissTransactionDetail,
             onEditTransaction = onOpenEdit,
-            onOpenRefundDialog = homeViewModel::openRefundDialog,
-            onDismissRefundDialog = homeViewModel::dismissRefundDialog,
-            onRefundAmountChange = homeViewModel::onRefundAmountChange,
-            onSelectFullRefund = homeViewModel::onSelectFullRefund,
-            onRefundAccountSelected = homeViewModel::onRefundAccountSelected,
-            onRefundDateSelected = homeViewModel::onRefundDateSelected,
-            onRefundTimeSelected = homeViewModel::onRefundTimeSelected,
-            onRefundExcludeFromStatsChanged = homeViewModel::onRefundExcludeFromStatsChanged,
-            onRefundNoteChange = homeViewModel::onRefundNoteChange,
-            onSubmitRefund = homeViewModel::submitRefund,
+            onSoftDeleteTransaction = viewModels.home::softDeleteTransaction,
+            onOpenRecycleBin = onOpenRecycleBin,
+            onOpenRefundDialog = viewModels.home::openRefundDialog,
+            onDismissRefundDialog = viewModels.home::dismissRefundDialog,
+            onRefundAmountChange = viewModels.home::onRefundAmountChange,
+            onSelectFullRefund = viewModels.home::onSelectFullRefund,
+            onRefundAccountSelected = viewModels.home::onRefundAccountSelected,
+            onRefundDateSelected = viewModels.home::onRefundDateSelected,
+            onRefundTimeSelected = viewModels.home::onRefundTimeSelected,
+            onRefundExcludeFromStatsChanged = viewModels.home::onRefundExcludeFromStatsChanged,
+            onRefundNoteChange = viewModels.home::onRefundNoteChange,
+            onSubmitRefund = viewModels.home::submitRefund,
             onAddClick = onOpenQuickEntry,
             modifier = modifier,
         )
 
         LedgerRouteMode.QUICK_ENTRY -> QuickEntryRouteContent(
             uiState = quickEntryState,
-            snackbarHostState = quickEntrySnackbarHostState,
-            viewModel = quickEntryViewModel,
+            snackbarHostState = snackbars.quickEntry,
+            viewModel = viewModels.quickEntry,
             onNavigateBack = onReturnHome,
             modifier = modifier,
         )
@@ -171,8 +215,19 @@ private fun LedgerRouteBody(
             editingTransactionId = editingTransactionId,
             editSessionKey = editSessionKey,
             uiState = editState,
-            viewModel = editViewModel,
+            viewModel = viewModels.edit,
             onNavigateBack = onReturnHome,
+            modifier = modifier,
+        )
+
+        LedgerRouteMode.RECYCLE_BIN -> RecycleBinScreen(
+            uiState = recycleBinState,
+            snackbarHostState = snackbars.recycleBin,
+            onNavigateBack = onReturnHome,
+            onRestoreClick = viewModels.recycleBin::restoreTransaction,
+            onRequestPurge = viewModels.recycleBin::requestPurge,
+            onConfirmPurge = viewModels.recycleBin::confirmPurge,
+            onDismissPurgeDialog = viewModels.recycleBin::dismissPurgeDialog,
             modifier = modifier,
         )
     }
@@ -189,30 +244,52 @@ internal fun maskStatusMessageIfHidden(
 
 @Composable
 private fun LedgerRouteEffects(
+    routeMode: LedgerRouteMode,
     homeMessage: String?,
     quickEntryMessage: String?,
+    recycleBinMessage: String?,
     editCompletedMessage: String?,
     hideAmounts: Boolean,
-    homeSnackbarHostState: SnackbarHostState,
-    quickEntrySnackbarHostState: SnackbarHostState,
-    onClearHomeMessage: () -> Unit,
-    onClearQuickEntryMessage: () -> Unit,
+    snackbars: LedgerRouteSnackbars,
+    viewModels: LedgerRouteViewModels,
     onEditCompleted: (String) -> Unit,
 ) {
-    LaunchedEffect(homeMessage) {
-        if (homeMessage != null) {
-            homeSnackbarHostState.showSnackbar(
-                message = maskStatusMessageIfHidden(homeMessage, hideAmounts),
-            )
-            onClearHomeMessage()
+    LaunchedEffect(routeMode) {
+        snackbars.home.currentSnackbarData?.dismiss()
+        snackbars.quickEntry.currentSnackbarData?.dismiss()
+        snackbars.recycleBin.currentSnackbarData?.dismiss()
+    }
+    LaunchedEffect(routeMode, homeMessage) {
+        if (routeMode == LedgerRouteMode.HOME && homeMessage != null) {
+            try {
+                snackbars.home.showSnackbar(
+                    message = maskStatusMessageIfHidden(homeMessage, hideAmounts),
+                )
+            } finally {
+                viewModels.home.clearStatusMessage()
+            }
         }
     }
-    LaunchedEffect(quickEntryMessage) {
-        if (quickEntryMessage != null) {
-            quickEntrySnackbarHostState.showSnackbar(
-                message = maskStatusMessageIfHidden(quickEntryMessage, hideAmounts),
-            )
-            onClearQuickEntryMessage()
+    LaunchedEffect(routeMode, quickEntryMessage) {
+        if (routeMode == LedgerRouteMode.QUICK_ENTRY && quickEntryMessage != null) {
+            try {
+                snackbars.quickEntry.showSnackbar(
+                    message = maskStatusMessageIfHidden(quickEntryMessage, hideAmounts),
+                )
+            } finally {
+                viewModels.quickEntry.clearStatusMessage()
+            }
+        }
+    }
+    LaunchedEffect(routeMode, recycleBinMessage) {
+        if (routeMode == LedgerRouteMode.RECYCLE_BIN && recycleBinMessage != null) {
+            try {
+                snackbars.recycleBin.showSnackbar(
+                    message = maskStatusMessageIfHidden(recycleBinMessage, hideAmounts),
+                )
+            } finally {
+                viewModels.recycleBin.clearStatusMessage()
+            }
         }
     }
     LaunchedEffect(editCompletedMessage) {

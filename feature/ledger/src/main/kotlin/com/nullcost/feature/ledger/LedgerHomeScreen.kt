@@ -19,7 +19,10 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +60,8 @@ import com.nullcost.core.ui.components.EmptyStateView
 const val LEDGER_HOME_SCREEN_TAG: String = "ledger_home_screen"
 const val LEDGER_HOME_LIST_TAG: String = "ledger_home_list"
 const val LEDGER_HOME_ADD_FAB_TAG: String = "ledger_home_add_fab"
+const val LEDGER_HOME_RECYCLE_BIN_BUTTON_TAG: String = "ledger_home_recycle_bin_button"
+const val LEDGER_HOME_RECYCLE_BIN_BADGE_TAG: String = "ledger_home_recycle_bin_badge"
 const val LEDGER_MONTH_PREV_TAG: String = "ledger_month_prev"
 const val LEDGER_MONTH_NEXT_TAG: String = "ledger_month_next"
 const val LEDGER_MONTH_LABEL_TAG: String = "ledger_month_label"
@@ -84,6 +89,8 @@ fun LedgerHomeScreen(
     onTransactionClick: (Long) -> Unit,
     onDismissDetail: () -> Unit,
     onEditTransaction: (Long) -> Unit,
+    onSoftDeleteTransaction: (Long) -> Unit,
+    onOpenRecycleBin: () -> Unit,
     onOpenRefundDialog: (Long) -> Unit,
     onDismissRefundDialog: () -> Unit,
     onRefundAmountChange: (String) -> Unit,
@@ -106,7 +113,13 @@ fun LedgerHomeScreen(
         topBar = {
             TopAppBar(
                 title = { Text(text = "账单") },
-                actions = { PrivacyEyeToggleButton() },
+                actions = {
+                    RecycleBinActionButton(
+                        deletedCount = uiState.deletedTransactionCount,
+                        onClick = onOpenRecycleBin,
+                    )
+                    PrivacyEyeToggleButton()
+                },
             )
         },
         floatingActionButton = {
@@ -138,13 +151,56 @@ fun LedgerHomeScreen(
         )
     }
 
+    LedgerHomeDialogsHost(
+        uiState = uiState,
+        showMonthPicker = showMonthPicker,
+        onDismissMonthPicker = { showMonthPicker = false },
+        onSelectYearMonth = onSelectYearMonth,
+        onJumpToCurrentMonth = onJumpToCurrentMonth,
+        onDismissDetail = onDismissDetail,
+        onEditTransaction = onEditTransaction,
+        onSoftDeleteTransaction = onSoftDeleteTransaction,
+        onOpenRefundDialog = onOpenRefundDialog,
+        onDismissRefundDialog = onDismissRefundDialog,
+        onRefundAmountChange = onRefundAmountChange,
+        onSelectFullRefund = onSelectFullRefund,
+        onRefundAccountSelected = onRefundAccountSelected,
+        onRefundDateSelected = onRefundDateSelected,
+        onRefundTimeSelected = onRefundTimeSelected,
+        onRefundExcludeFromStatsChanged = onRefundExcludeFromStatsChanged,
+        onRefundNoteChange = onRefundNoteChange,
+        onSubmitRefund = onSubmitRefund,
+    )
+}
+
+@Composable
+private fun LedgerHomeDialogsHost(
+    uiState: LedgerHomeUiState,
+    showMonthPicker: Boolean,
+    onDismissMonthPicker: () -> Unit,
+    onSelectYearMonth: (Int, Int) -> Unit,
+    onJumpToCurrentMonth: () -> Unit,
+    onDismissDetail: () -> Unit,
+    onEditTransaction: (Long) -> Unit,
+    onSoftDeleteTransaction: (Long) -> Unit,
+    onOpenRefundDialog: (Long) -> Unit,
+    onDismissRefundDialog: () -> Unit,
+    onRefundAmountChange: (String) -> Unit,
+    onSelectFullRefund: () -> Unit,
+    onRefundAccountSelected: (Long?) -> Unit,
+    onRefundDateSelected: (Long) -> Unit,
+    onRefundTimeSelected: (Int, Int) -> Unit,
+    onRefundExcludeFromStatsChanged: (Boolean) -> Unit,
+    onRefundNoteChange: (String) -> Unit,
+    onSubmitRefund: () -> Unit,
+) {
     if (showMonthPicker) {
         YearMonthPickerDialog(
             selectedYearMonth = uiState.selectedYearMonth,
             currentYearMonth = uiState.currentYearMonth,
             onSelectYearMonth = onSelectYearMonth,
             onJumpToCurrentMonth = onJumpToCurrentMonth,
-            onDismiss = { showMonthPicker = false },
+            onDismiss = onDismissMonthPicker,
         )
     }
 
@@ -153,10 +209,12 @@ fun LedgerHomeScreen(
             TransactionDetailDialog(
                 item = inspected,
                 refundContext = uiState.inspectedRefundContext,
+                isDeleting = uiState.isDeletingTransaction,
                 onEdit = {
                     onDismissDetail()
                     onEditTransaction(inspected.transaction.id)
                 },
+                onSoftDelete = { onSoftDeleteTransaction(inspected.transaction.id) },
                 onRegisterRefund = { onOpenRefundDialog(inspected.transaction.id) },
                 onDismiss = onDismissDetail,
             )
@@ -178,6 +236,42 @@ fun LedgerHomeScreen(
         )
     }
 }
+
+@Composable
+private fun RecycleBinActionButton(
+    deletedCount: Int,
+    onClick: () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.testTag(LEDGER_HOME_RECYCLE_BIN_BUTTON_TAG),
+    ) {
+        BadgedBox(
+            badge = {
+                if (deletedCount > 0) {
+                    val badgeText = if (deletedCount > MAX_RECYCLE_BIN_BADGE_COUNT) {
+                        "$MAX_RECYCLE_BIN_BADGE_COUNT+"
+                    } else {
+                        deletedCount.toString()
+                    }
+                    Badge {
+                        Text(
+                            text = badgeText,
+                            modifier = Modifier.testTag(LEDGER_HOME_RECYCLE_BIN_BADGE_TAG),
+                        )
+                    }
+                }
+            },
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.DeleteOutline,
+                contentDescription = if (deletedCount > 0) "回收站（$deletedCount 条）" else "回收站",
+            )
+        }
+    }
+}
+
+private const val MAX_RECYCLE_BIN_BADGE_COUNT: Int = 99
 
 @Composable
 private fun LedgerHomeBodyContent(

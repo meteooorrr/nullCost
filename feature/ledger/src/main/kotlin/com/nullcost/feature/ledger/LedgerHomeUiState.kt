@@ -129,9 +129,11 @@ data class LedgerHomeUiState(
         transactionCount = 0,
     ),
     val totalTransactionCount: Int = 0,
+    val deletedTransactionCount: Int = 0,
     val dayGroups: List<LedgerDayGroup> = emptyList(),
     val inspectedTransaction: LedgerTransactionItem? = null,
     val inspectedRefundContext: InspectedTransactionRefundContext? = null,
+    val isDeletingTransaction: Boolean = false,
     val refundDialog: RefundDialogUiState? = null,
     val statusMessage: String? = null,
 ) {
@@ -179,8 +181,15 @@ internal data class LocalInspectedRefundState(
 internal data class LocalLedgerHomeState(
     val inspectedTransactionId: Long? = null,
     val inspectedRefundState: LocalInspectedRefundState? = null,
+    val isDeletingTransaction: Boolean = false,
     val refundDialog: LocalRefundDialogState? = null,
     val statusMessage: String? = null,
+)
+
+internal data class LedgerHomeDataSnapshot(
+    val selectedYearMonth: YearMonth,
+    val transactions: List<Transaction>,
+    val deletedTransactionCount: Int,
 )
 
 internal data class RefundSubmissionValidation(
@@ -281,15 +290,14 @@ internal fun validateAndBuildRefundDraft(
 }
 
 internal fun buildLedgerHomeUiState(
-    transactions: List<Transaction>,
+    data: LedgerHomeDataSnapshot,
     catalog: LedgerCatalogSnapshot,
-    selectedYearMonth: YearMonth,
     currentYearMonth: YearMonth,
     todayEpochDay: Long,
     localState: LocalLedgerHomeState,
     zoneId: ZoneId,
 ): LedgerHomeUiState {
-    val activeTransactions = transactions.filterNot { it.isDeleted }
+    val activeTransactions = data.transactions.filterNot { it.isDeleted }
     val categoriesById = catalog.allCategories.associateBy { it.id }
     val accountsById = catalog.allAccounts.associateBy { it.id }
     val tagsById = catalog.allTags.associateBy { it.id }
@@ -336,14 +344,16 @@ internal fun buildLedgerHomeUiState(
     )
 
     return LedgerHomeUiState(
-        selectedYearMonth = selectedYearMonth,
+        selectedYearMonth = data.selectedYearMonth,
         currentYearMonth = currentYearMonth,
         todayEpochDay = todayEpochDay,
         monthlySummary = monthlySummary,
         totalTransactionCount = activeTransactions.size,
+        deletedTransactionCount = data.deletedTransactionCount,
         dayGroups = dayGroups,
         inspectedTransaction = inspectedItem,
         inspectedRefundContext = refundContext,
+        isDeletingTransaction = localState.isDeletingTransaction,
         refundDialog = refundDialogUi,
         statusMessage = localState.statusMessage,
     )
@@ -400,7 +410,7 @@ private fun LocalRefundDialogState.toRefundDialogUiState(
     )
 }
 
-private fun Transaction.toLedgerTransactionItem(
+internal fun Transaction.toLedgerTransactionItem(
     categoriesById: Map<Long, Category>,
     accountsById: Map<Long, Account>,
     tagsById: Map<Long, Tag>,

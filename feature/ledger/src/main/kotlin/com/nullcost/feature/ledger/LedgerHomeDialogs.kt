@@ -9,19 +9,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +59,7 @@ const val LEDGER_MONTH_PICKER_TODAY_TAG: String = "ledger_month_picker_today"
 const val LEDGER_TRANSACTION_DETAIL_DIALOG_TAG: String = "ledger_transaction_detail_dialog"
 const val LEDGER_DETAIL_AMOUNT_TAG: String = "ledger_detail_amount"
 const val LEDGER_DETAIL_EDIT_BUTTON_TAG: String = "ledger_detail_edit_button"
+const val LEDGER_DETAIL_DELETE_BUTTON_TAG: String = "ledger_detail_delete_button"
 const val LEDGER_DETAIL_CLOSE_BUTTON_TAG: String = "ledger_detail_close_button"
 const val LEDGER_DETAIL_REFUND_BUTTON_TAG: String = "ledger_detail_refund_button"
 const val LEDGER_DETAIL_FULLY_REFUNDED_TAG: String = "ledger_detail_fully_refunded"
@@ -241,13 +246,15 @@ private fun MonthGridCell(
 internal fun TransactionDetailDialog(
     item: LedgerTransactionItem,
     refundContext: InspectedTransactionRefundContext?,
+    isDeleting: Boolean = false,
     onEdit: () -> Unit,
+    onSoftDelete: () -> Unit,
     onRegisterRefund: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val spacing = NullCostTheme.spacing
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isDeleting) onDismiss() },
         modifier = Modifier.testTag(LEDGER_TRANSACTION_DETAIL_DIALOG_TAG),
         title = { TransactionDetailDialogHeader(item = item) },
         text = {
@@ -279,12 +286,18 @@ internal fun TransactionDetailDialog(
                     item = item,
                     refundContext = refundContext,
                 )
+                HorizontalDivider(color = NullCostTheme.colors.subtleDivider)
+                DetailSoftDeleteAction(
+                    isDeleting = isDeleting,
+                    onClick = onSoftDelete,
+                )
             }
         },
         confirmButton = {
             DetailConfirmActions(
                 item = item,
                 refundContext = refundContext,
+                enabled = !isDeleting,
                 onEdit = onEdit,
                 onRegisterRefund = onRegisterRefund,
             )
@@ -292,12 +305,48 @@ internal fun TransactionDetailDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
+                enabled = !isDeleting,
                 modifier = Modifier.testTag(LEDGER_DETAIL_CLOSE_BUTTON_TAG),
             ) {
                 Text(text = "关闭")
             }
         },
     )
+}
+
+@Composable
+private fun DetailSoftDeleteAction(
+    isDeleting: Boolean,
+    onClick: () -> Unit,
+) {
+    val spacing = NullCostTheme.spacing
+    val enabled = !isDeleting
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(LEDGER_DETAIL_DELETE_BUTTON_TAG),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = MaterialTheme.colorScheme.error,
+        ),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+            },
+        ),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.DeleteOutline,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(spacing.xs))
+        Text(text = if (isDeleting) "正在移入回收站…" else "移入回收站")
+    }
 }
 
 @Composable
@@ -406,6 +455,7 @@ private fun DetailRefundContextRows(
 private fun DetailConfirmActions(
     item: LedgerTransactionItem,
     refundContext: InspectedTransactionRefundContext?,
+    enabled: Boolean,
     onEdit: () -> Unit,
     onRegisterRefund: (() -> Unit)?,
 ) {
@@ -419,6 +469,7 @@ private fun DetailConfirmActions(
         if (canRegisterRefund) {
             FilledTonalButton(
                 onClick = onRegisterRefund!!,
+                enabled = enabled,
                 modifier = Modifier.testTag(LEDGER_DETAIL_REFUND_BUTTON_TAG),
             ) {
                 Text(text = "登记退款")
@@ -426,6 +477,7 @@ private fun DetailConfirmActions(
         }
         Button(
             onClick = onEdit,
+            enabled = enabled,
             modifier = Modifier.testTag(LEDGER_DETAIL_EDIT_BUTTON_TAG),
         ) {
             Text(text = "编辑")

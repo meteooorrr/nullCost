@@ -23,7 +23,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Pure-Kotlin DI ViewModel driving the home daily-grouped ledger screen, month switching,
- * exact integer-cent daily & monthly summaries, transaction inspection, and refund registration.
+ * exact integer-cent daily & monthly summaries, transaction inspection, soft-delete to recycle
+ * bin, and refund registration.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LedgerHomeViewModel(
@@ -32,6 +33,7 @@ class LedgerHomeViewModel(
     private val zoneId: ZoneId = ZoneId.systemDefault(),
     private val transactionLoader: suspend (Long) -> Transaction? = repository::getTransactionById,
     private val refundRecorder: suspend (RefundDraft) -> Long = repository::recordRefund,
+    private val transactionSoftDeleter: suspend (Long) -> Transaction = repository::softDeleteTransaction,
 ) : ViewModel() {
     private val initialDate = Instant.ofEpochMilli(clock()).atZone(zoneId).toLocalDate()
     private val initialYearMonth = YearMonth.from(initialDate)
@@ -62,16 +64,22 @@ class LedgerHomeViewModel(
         ).map { transactions -> yearMonth to transactions }
     }
 
+    private val deletedCountFlow = repository.observeDeletedTransactionCount()
+
     val uiState: StateFlow<LedgerHomeUiState> = combine(
         monthSnapshotFlow,
+        deletedCountFlow,
         catalogFlow,
         localState,
-    ) { (selectedYearMonth, transactions), catalog, local ->
+    ) { (selectedYearMonth, transactions), deletedCount, catalog, local ->
         val today = Instant.ofEpochMilli(clock()).atZone(zoneId).toLocalDate()
         buildLedgerHomeUiState(
-            transactions = transactions,
+            data = LedgerHomeDataSnapshot(
+                selectedYearMonth = selectedYearMonth,
+                transactions = transactions,
+                deletedTransactionCount = deletedCount,
+            ),
             catalog = catalog,
-            selectedYearMonth = selectedYearMonth,
             currentYearMonth = YearMonth.from(today),
             todayEpochDay = today.toEpochDay(),
             localState = local,
@@ -92,7 +100,9 @@ class LedgerHomeViewModel(
             val candidate = current.minusMonths(1L)
             if (candidate.year >= MIN_PICKER_YEAR) candidate else current
         }
-        dismissAllDialogs()
+        inspectJob?.cancel()
+        refundOpenJob?.cancel()
+        localState.update { it.withoutActiveDialogs() }
     }
 
     fun nextMonth() {
@@ -100,20 +110,26 @@ class LedgerHomeViewModel(
             val candidate = current.plusMonths(1L)
             if (candidate.year <= MAX_PICKER_YEAR) candidate else current
         }
-        dismissAllDialogs()
+        inspectJob?.cancel()
+        refundOpenJob?.cancel()
+        localState.update { it.withoutActiveDialogs() }
     }
 
     fun selectYearMonth(year: Int, month: Int) {
         val clampedYear = year.coerceIn(MIN_PICKER_YEAR, MAX_PICKER_YEAR)
         val clampedMonth = month.coerceIn(1, 12)
         selectedYearMonthFlow.value = YearMonth.of(clampedYear, clampedMonth)
-        dismissAllDialogs()
+        inspectJob?.cancel()
+        refundOpenJob?.cancel()
+        localState.update { it.withoutActiveDialogs() }
     }
 
     fun jumpToCurrentMonth() {
         val today = Instant.ofEpochMilli(clock()).atZone(zoneId).toLocalDate()
         selectedYearMonthFlow.value = YearMonth.from(today)
-        dismissAllDialogs()
+        inspectJob?.cancel()
+        refundOpenJob?.cancel()
+        localState.update { it.withoutActiveDialogs() }
     }
 
     fun openTransactionDetail(transactionId: Long) {
@@ -143,6 +159,7 @@ class LedgerHomeViewModel(
     }
 
     fun dismissTransactionDetail() {
+        if (localState.value.isDeletingTransaction) return
         inspectJob?.cancel()
         refundOpenJob?.cancel()
         localState.update {
@@ -153,14 +170,55 @@ class LedgerHomeViewModel(
         }
     }
 
+    fun softDeleteTransaction(transactionId: Long) {
+        if (localState.value.isDeletingTransaction) return
+        inspectJob?.cancel()
+        refundOpenJob?.cancel()
+        localState.update { it.copy(isDeletingTransaction = true) }
+        viewModelScope.launch {
+            runCatching { transactionSoftDeleter(transactionId) }.fold(
+                onSuccess = {
+                    inspectJob?.cancel()
+                    refundOpenJob?.cancel()
+                    localState.update { current ->
+                        current.copy(
+                            inspectedTransactionId = null,
+                            inspectedRefundState = null,
+                            isDeletingTransaction = false,
+                            refundDialog = null,
+                            statusMessage = "已移入回收站，可在回收站随时恢复",
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    inspectJob?.cancel()
+                    refundOpenJob?.cancel()
+                    localState.update { current ->
+                        current.copy(
+                            inspectedTransactionId = null,
+                            inspectedRefundState = null,
+                            isDeletingTransaction = false,
+                            refundDialog = null,
+                            statusMessage = error.message ?: "移入回收站失败，请稍后重试",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
     fun openRefundDialog(expenseId: Long) {
-        if (localState.value.refundDialog?.isSubmitting == true) return
+        if (localState.value.isDeletingTransaction ||
+            localState.value.refundDialog?.isSubmitting == true
+        ) {
+            return
+        }
         refundOpenJob?.cancel()
         refundOpenJob = viewModelScope.launch {
             val original = transactionLoader(expenseId)
             if (original == null || original.isDeleted || original.type != TransactionType.EXPENSE) {
                 localState.update { current ->
-                    if (current.inspectedTransactionId != expenseId) {
+                    if (current.isDeletingTransaction || current.inspectedTransactionId != expenseId) {
                         current
                     } else {
                         current.copy(statusMessage = "仅支持对有效支出记录登记退款")
@@ -173,7 +231,7 @@ class LedgerHomeViewModel(
             val remainingCents = (original.amount.cents - alreadyRefundedCents).coerceAtLeast(0L)
             if (remainingCents <= 0L) {
                 localState.update { current ->
-                    if (current.inspectedTransactionId != expenseId) {
+                    if (current.isDeletingTransaction || current.inspectedTransactionId != expenseId) {
                         current
                     } else {
                         current.copy(statusMessage = "该笔支出已全额退款")
@@ -184,7 +242,8 @@ class LedgerHomeViewModel(
             val remainingMoney = Money.ofCents(remainingCents)
             val nowZoned = Instant.ofEpochMilli(clock()).atZone(zoneId)
             localState.update { current ->
-                if (current.inspectedTransactionId != expenseId ||
+                if (current.isDeletingTransaction ||
+                    current.inspectedTransactionId != expenseId ||
                     current.refundDialog?.isSubmitting == true
                 ) {
                     current
@@ -349,18 +408,6 @@ class LedgerHomeViewModel(
         }
     }
 
-    private fun dismissAllDialogs() {
-        inspectJob?.cancel()
-        refundOpenJob?.cancel()
-        localState.update { current ->
-            current.copy(
-                inspectedTransactionId = null,
-                inspectedRefundState = null,
-                refundDialog = current.refundDialog?.takeIf { it.isSubmitting },
-            )
-        }
-    }
-
     fun showStatusMessage(message: String) {
         localState.update { it.copy(statusMessage = message) }
     }
@@ -392,3 +439,9 @@ class LedgerHomeViewModel(
         }
     }
 }
+
+private fun LocalLedgerHomeState.withoutActiveDialogs(): LocalLedgerHomeState = copy(
+    inspectedTransactionId = null,
+    inspectedRefundState = null,
+    refundDialog = refundDialog?.takeIf { it.isSubmitting },
+)

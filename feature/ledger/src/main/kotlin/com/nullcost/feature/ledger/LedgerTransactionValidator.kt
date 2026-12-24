@@ -103,6 +103,39 @@ internal class LedgerTransactionValidator(
         }
     }
 
+    suspend fun validateSoftDelete(entity: TransactionEntity) {
+        require(entity.deletedAtEpochMillis == null) { "该流水已在回收站中" }
+        if (entity.type == TransactionType.EXPENSE) {
+            val activeRefunds = transactionDao.getRefundsForTransaction(entity.id)
+            require(activeRefunds.isEmpty()) {
+                "该笔支出存在关联退款记录，请先删除关联退款后再删除原支出"
+            }
+        }
+    }
+
+    suspend fun validateRestore(entity: TransactionEntity) {
+        require(entity.deletedAtEpochMillis != null) { "该流水不在回收站中" }
+        val refundOfId = entity.refundOfId
+        if (entity.type == TransactionType.REFUND && refundOfId != null) {
+            val original = requireNotNull(transactionDao.getById(refundOfId)) {
+                "原支出记录已被彻底删除，无法恢复该关联退款"
+            }
+            require(original.deletedAtEpochMillis == null) {
+                "原支出记录仍在回收站中，请先恢复原支出后再恢复退款"
+            }
+            require(original.type == TransactionType.EXPENSE) {
+                "原关联记录已不再是支出类型，无法恢复该退款"
+            }
+            val activeRefundsCents = transactionDao
+                .getRefundsForTransaction(original.id)
+                .fold(0L) { acc, refund -> Math.addExact(acc, refund.amountCents) }
+            val remainingRefundableCents = original.amountCents - activeRefundsCents
+            require(entity.amountCents <= remainingRefundableCents) {
+                "恢复该退款将超出原支出剩余可退金额"
+            }
+        }
+    }
+
     private suspend fun validateExpenseEditAgainstRefunds(
         draft: QuickTransactionDraft,
         existing: Transaction,

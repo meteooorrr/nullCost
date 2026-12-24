@@ -2,6 +2,8 @@ package com.nullcost.feature.ledger
 
 import androidx.room.withTransaction
 import com.nullcost.core.database.NullCostDatabase
+import com.nullcost.core.database.dao.AccountDao
+import com.nullcost.core.database.dao.TagDao
 import com.nullcost.core.database.entity.TransactionEntity
 import com.nullcost.core.database.mapper.toDomain
 import com.nullcost.core.database.mapper.toEntity
@@ -15,6 +17,7 @@ import com.nullcost.core.model.Transaction
 import com.nullcost.core.model.TransactionType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /**
@@ -102,7 +105,7 @@ class LedgerRepository(
         require(limit > 0) { "Recent transaction limit must be positive" }
         return transactionDao
             .observeByDateRange(startEpochDay = Long.MIN_VALUE, endEpochDay = Long.MAX_VALUE)
-            .map { entities -> attachTags(entities.take(limit)) }
+            .map { entities -> attachTags(tagDao, entities.take(limit)) }
     }
 
     /**
@@ -114,7 +117,20 @@ class LedgerRepository(
         endEpochDay: Long,
     ): Flow<List<Transaction>> = transactionDao
         .observeByDateRange(startEpochDay = startEpochDay, endEpochDay = endEpochDay)
-        .map { entities -> attachTags(entities) }
+        .map { entities -> attachTags(tagDao, entities) }
+
+    /**
+     * Observes soft-deleted transactions currently in the recycle bin, ordered by
+     * `deletedAtEpochMillis DESC, id DESC`, with their tags attached.
+     */
+    fun observeDeletedTransactions(): Flow<List<Transaction>> =
+        transactionDao.observeDeleted().map { entities -> attachTags(tagDao, entities) }
+
+    /**
+     * Observes the count of soft-deleted transactions in the recycle bin without hydrating tags.
+     */
+    fun observeDeletedTransactionCount(): Flow<Int> =
+        transactionDao.observeDeleted().map { it.size }.distinctUntilChanged()
 
     suspend fun getTransactionById(id: Long): Transaction? {
         val entity = transactionDao.getById(id) ?: return null
@@ -127,7 +143,7 @@ class LedgerRepository(
      * with their tags attached, ordered chronologically.
      */
     suspend fun getRefundsForTransaction(originalTransactionId: Long): List<Transaction> =
-        attachTags(transactionDao.getRefundsForTransaction(originalTransactionId))
+        attachTags(tagDao, transactionDao.getRefundsForTransaction(originalTransactionId))
 
     /**
      * Computes an exact integer-cent refund summary for an existing active expense transaction.
@@ -194,6 +210,7 @@ class LedgerRepository(
             }
 
             applyNetBalanceDeltas(
+                accountDao = accountDao,
                 oldTx = null,
                 newTx = domainTx.copy(id = insertedId),
                 now = now,
@@ -240,6 +257,7 @@ class LedgerRepository(
             }
 
             applyNetBalanceDeltas(
+                accountDao = accountDao,
                 oldTx = null,
                 newTx = domainTx.copy(id = insertedId),
                 now = now,
@@ -306,55 +324,103 @@ class LedgerRepository(
                 }
             }
             tagDao.replaceTransactionTags(transactionId = transactionId, tagIds = distinctTagIds)
-            applyNetBalanceDeltas(oldTx = existingTx, newTx = updatedTx, now = now)
+            applyNetBalanceDeltas(
+                accountDao = accountDao,
+                oldTx = existingTx,
+                newTx = updatedTx,
+                now = now,
+            )
             updatedTx
         }
     }
 
-    private suspend fun attachTags(entities: List<TransactionEntity>): List<Transaction> {
-        if (entities.isEmpty()) return emptyList()
-        val tagMap = mutableMapOf<Long, MutableList<Long>>()
-        for (chunk in entities.map { it.id }.chunked(SQLITE_IN_CLAUSE_CHUNK)) {
-            for (ref in tagDao.getTransactionTagsForTransactions(chunk)) {
-                tagMap.getOrPut(ref.transactionId) { mutableListOf() }.add(ref.tagId)
+    /**
+     * Soft-deletes an active transaction into the recycle bin and atomically rolls back its
+     * exact integer-cent balance delta(s) on any linked account(s).
+     */
+    suspend fun softDeleteTransaction(transactionId: Long): Transaction =
+        database.withTransaction {
+            val existingEntity = requireNotNull(transactionDao.getById(transactionId)) {
+                "流水记录不存在"
             }
-        }
-        return entities.map { entity -> entity.toDomain(tagIds = tagMap[entity.id].orEmpty()) }
-    }
+            validator.validateSoftDelete(existingEntity)
 
-    private suspend fun applyNetBalanceDeltas(
-        oldTx: Transaction?,
-        newTx: Transaction,
-        now: Long,
-    ) {
-        val involvedIds = buildSet {
-            oldTx?.accountId?.let(::add)
-            oldTx?.targetAccountId?.let(::add)
-            newTx.accountId?.let(::add)
-            newTx.targetAccountId?.let(::add)
+            val existingTagIds = tagDao.getTagIdsForTransaction(transactionId)
+            val existingTx = existingEntity.toDomain(tagIds = existingTagIds)
+            val now = clock()
+            val rowsUpdated = transactionDao.softDelete(
+                id = transactionId,
+                deletedAtEpochMillis = now,
+                updatedAtEpochMillis = now,
+            )
+            require(rowsUpdated == 1) { "该流水已在回收站中" }
+
+            applyNetBalanceDeltas(
+                accountDao = accountDao,
+                oldTx = existingTx,
+                newTx = null,
+                now = now,
+            )
+            existingTx.copy(
+                deletedAtEpochMillis = now,
+                updatedAtEpochMillis = now,
+            )
         }
-        for (accountId in involvedIds) {
-            val account = accountDao.getById(accountId)?.toDomain() ?: continue
-            val oldDelta = if (oldTx != null) {
-                LedgerCalculator.balanceDeltaForAccount(account, oldTx)
-            } else {
-                Money.ZERO
+
+    /**
+     * Restores a soft-deleted transaction from the recycle bin and atomically re-applies its
+     * exact integer-cent balance delta(s) to any linked account(s).
+     */
+    suspend fun restoreTransaction(transactionId: Long): Transaction =
+        database.withTransaction {
+            val existingEntity = requireNotNull(transactionDao.getById(transactionId)) {
+                "流水记录不存在"
             }
-            val newDelta = LedgerCalculator.balanceDeltaForAccount(account, newTx)
-            val netDelta = newDelta - oldDelta
-            if (!netDelta.isZero) {
-                accountDao.adjustBalance(
-                    id = accountId,
-                    deltaCents = netDelta.cents,
+            validator.validateRestore(existingEntity)
+
+            val existingTagIds = tagDao.getTagIdsForTransaction(transactionId)
+            val now = clock()
+            val rowsUpdated = transactionDao.restore(
+                id = transactionId,
+                updatedAtEpochMillis = now,
+            )
+            require(rowsUpdated == 1) { "该流水不在回收站中" }
+
+            val restoredTx = existingEntity
+                .toDomain(tagIds = existingTagIds)
+                .copy(
+                    deletedAtEpochMillis = null,
                     updatedAtEpochMillis = now,
                 )
+            applyNetBalanceDeltas(
+                accountDao = accountDao,
+                oldTx = null,
+                newTx = restoredTx,
+                now = now,
+            )
+            restoredTx
+        }
+
+    /**
+     * Permanently deletes a transaction that is ALREADY in the recycle bin.
+     * MUST only be invoked after explicit user confirmation in the recycle bin UI.
+     * Linked account balances are untouched because they were already rolled back on soft-delete.
+     */
+    suspend fun purgeDeletedTransaction(transactionId: Long) {
+        database.withTransaction {
+            val existingEntity = requireNotNull(transactionDao.getById(transactionId)) {
+                "流水记录不存在"
             }
+            require(existingEntity.deletedAtEpochMillis != null) {
+                "仅回收站内的流水支持彻底删除"
+            }
+            val rowsDeleted = transactionDao.purgeDeletedById(transactionId)
+            require(rowsDeleted == 1) { "仅回收站内的流水支持彻底删除" }
         }
     }
 
     companion object {
         const val DEFAULT_RECENT_LIMIT: Int = 5
-        private const val SQLITE_IN_CLAUSE_CHUNK: Int = 500
 
         val SUPPORTED_MANUAL_TYPES: Set<TransactionType> = setOf(
             TransactionType.EXPENSE,
@@ -362,5 +428,56 @@ class LedgerRepository(
             TransactionType.TRANSFER,
             TransactionType.DEBT_REPAYMENT,
         )
+    }
+}
+
+private const val SQLITE_IN_CLAUSE_CHUNK: Int = 500
+
+private suspend fun attachTags(
+    tagDao: TagDao,
+    entities: List<TransactionEntity>,
+): List<Transaction> {
+    if (entities.isEmpty()) return emptyList()
+    val tagMap = mutableMapOf<Long, MutableList<Long>>()
+    for (chunk in entities.map { it.id }.chunked(SQLITE_IN_CLAUSE_CHUNK)) {
+        for (ref in tagDao.getTransactionTagsForTransactions(chunk)) {
+            tagMap.getOrPut(ref.transactionId) { mutableListOf() }.add(ref.tagId)
+        }
+    }
+    return entities.map { entity -> entity.toDomain(tagIds = tagMap[entity.id].orEmpty()) }
+}
+
+private suspend fun applyNetBalanceDeltas(
+    accountDao: AccountDao,
+    oldTx: Transaction?,
+    newTx: Transaction?,
+    now: Long,
+) {
+    val involvedIds = buildSet {
+        oldTx?.accountId?.let(::add)
+        oldTx?.targetAccountId?.let(::add)
+        newTx?.accountId?.let(::add)
+        newTx?.targetAccountId?.let(::add)
+    }
+    for (accountId in involvedIds) {
+        val account = accountDao.getById(accountId)?.toDomain() ?: continue
+        val oldDelta = if (oldTx != null) {
+            LedgerCalculator.balanceDeltaForAccount(account, oldTx)
+        } else {
+            Money.ZERO
+        }
+        val newDelta = if (newTx != null) {
+            LedgerCalculator.balanceDeltaForAccount(account, newTx)
+        } else {
+            Money.ZERO
+        }
+        val netDelta = newDelta - oldDelta
+        if (!netDelta.isZero) {
+            accountDao.adjustBalance(
+                id = accountId,
+                deltaCents = netDelta.cents,
+                updatedAtEpochMillis = now,
+            )
+        }
     }
 }
