@@ -22,8 +22,10 @@ data class ChatConfirmationDraftItem(
     val categoryId: Long? = null,
     val accountId: Long? = null,
     val localDateEpochDay: Long = sourceCandidate.localDateEpochDay,
+    val exactOccurredAtEpochMillis: Long? = null,
     val note: String = sourceCandidate.note,
     val excludeFromStats: Boolean = false,
+    val excludeFromStatsReason: String? = null,
     val confidence: Int = sourceCandidate.confidence,
     val matchReason: String? = null,
     val isUserCorrectedMatch: Boolean = false,
@@ -31,6 +33,8 @@ data class ChatConfirmationDraftItem(
     val wasDetectedAsRefund: Boolean = false,
     val learnedFeedback: String? = null,
     val lastLearnedCategoryId: Long? = null,
+    val ocrSourceBadge: String? = null,
+    val ocrSourceDetail: String? = null,
 ) {
     val parsedAmount: Money?
         get() = AmountInputFormatter.parsePositiveAmount(amountInput)
@@ -53,12 +57,17 @@ data class ChatQuickEntryState(
     val input: String = "",
     val isParsing: Boolean = false,
     val inputError: String? = null,
+    val isOcrRecognizing: Boolean = false,
+    val ocrError: String? = null,
     val isConfirmationOpen: Boolean = false,
     val draftItems: List<ChatConfirmationDraftItem> = emptyList(),
     val unrecognizedSegments: List<String> = emptyList(),
     val learningBannerMessage: String? = null,
     val confirmationError: String? = null,
     val isConfirming: Boolean = false,
+    val pendingReceiptUri: String? = null,
+    val canArchiveReceipt: Boolean = false,
+    val archiveReceiptOnConfirm: Boolean = false,
 ) {
     val selectedItems: List<ChatConfirmationDraftItem>
         get() = draftItems.filter { it.isSelected }
@@ -163,10 +172,10 @@ private fun validateSingleChatDraft(
         null
     }
 
-    val occurredAt = if (item.localDateEpochDay == context.todayEpochDay) {
-        context.nowMillis
-    } else {
-        LocalDate.ofEpochDay(item.localDateEpochDay)
+    val occurredAt = when {
+        item.exactOccurredAtEpochMillis != null -> item.exactOccurredAtEpochMillis
+        item.localDateEpochDay == context.todayEpochDay -> context.nowMillis
+        else -> LocalDate.ofEpochDay(item.localDateEpochDay)
             .atTime(context.currentHour, context.currentMinute)
             .atZone(context.zoneId)
             .toInstant()
@@ -183,6 +192,7 @@ private fun validateSingleChatDraft(
             accountId = account?.id,
             targetAccountId = null,
             note = item.note,
+            merchant = item.sourceCandidate.merchantHint.orEmpty(),
             tagIds = emptyList(),
             excludeFromStats = item.excludeFromStats,
         ),

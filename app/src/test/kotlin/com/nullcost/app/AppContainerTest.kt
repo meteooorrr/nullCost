@@ -58,6 +58,8 @@ class AppContainerTest {
         )
         assertFalse(chartExportResult.succeeded)
         assertEquals(SafHealthStatus.NOT_BOUND, chartExportResult.health.status)
+        assertTrue(container.receiptOcrRecognizer is com.nullcost.feature.ledger.MlKitChineseReceiptOcrRecognizer)
+        assertFalse(runBlocking { container.receiptScreenshotArchiver.isAvailable() })
     }
 
     @Test

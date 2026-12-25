@@ -1,11 +1,17 @@
 package com.nullcost.feature.ledger
 
+import android.content.ActivityNotFoundException
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,7 +22,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nullcost.core.storage.SafArtifactExporter
+import com.nullcost.core.storage.SafStorageManager
 import com.nullcost.core.ui.LocalHideAmounts
 import com.nullcost.core.ui.MoneyMaskFormatter
 import java.time.ZoneId
@@ -45,12 +54,56 @@ private class LedgerRouteSnackbars(
     val recycleBin: SnackbarHostState,
 )
 
+private class LedgerOcrDependencies(
+    val recognizer: ReceiptOcrRecognizer,
+    val archiver: ReceiptScreenshotArchiver?,
+)
+
+@Composable
+private fun rememberLedgerOcrDependencies(
+    receiptOcrRecognizer: ReceiptOcrRecognizer?,
+    safArtifactExporter: SafArtifactExporter?,
+    safStorageManager: SafStorageManager?,
+    receiptArchiver: ReceiptScreenshotArchiver?,
+): LedgerOcrDependencies {
+    val appContext = LocalContext.current.applicationContext
+    val ownsFallbackRecognizer = receiptOcrRecognizer == null
+    val resolvedRecognizer = remember(receiptOcrRecognizer, appContext) {
+        receiptOcrRecognizer ?: MlKitChineseReceiptOcrRecognizer(context = appContext)
+    }
+    DisposableEffect(resolvedRecognizer, ownsFallbackRecognizer) {
+        onDispose {
+            if (ownsFallbackRecognizer && resolvedRecognizer is MlKitChineseReceiptOcrRecognizer) {
+                resolvedRecognizer.close()
+            }
+        }
+    }
+    val resolvedArchiver = remember(receiptArchiver, safArtifactExporter, safStorageManager, appContext) {
+        receiptArchiver ?: safArtifactExporter?.let { exporter ->
+            SafReceiptScreenshotArchiver(
+                context = appContext,
+                safArtifactExporter = exporter,
+                safStorageManager = safStorageManager,
+            )
+        }
+    }
+    return remember(resolvedRecognizer, resolvedArchiver) {
+        LedgerOcrDependencies(recognizer = resolvedRecognizer, archiver = resolvedArchiver)
+    }
+}
+
 @Composable
 fun LedgerRoute(
     repository: LedgerRepository? = null,
     modifier: Modifier = Modifier,
     clock: () -> Long = System::currentTimeMillis,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    receiptOcrRecognizer: ReceiptOcrRecognizer? = null,
+    safArtifactExporter: SafArtifactExporter? = null,
+    safStorageManager: SafStorageManager? = null,
+    receiptArchiver: ReceiptScreenshotArchiver? = null,
+    onBeforeLaunchPhotoPicker: () -> Unit = {},
+    onPickOcrImage: ((PickVisualMediaRequest, (Uri?) -> Unit) -> Unit)? = null,
 ) {
     if (repository == null) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -63,6 +116,10 @@ fun LedgerRoute(
         repository = repository,
         clock = clock,
         zoneId = zoneId,
+        receiptOcrRecognizer = receiptOcrRecognizer,
+        safArtifactExporter = safArtifactExporter,
+        safStorageManager = safStorageManager,
+        receiptArchiver = receiptArchiver,
     )
     val snackbars = remember {
         LedgerRouteSnackbars(
@@ -127,6 +184,8 @@ fun LedgerRoute(
             editingTransactionId = null
             routeMode = LedgerRouteMode.HOME
         },
+        onBeforeLaunchPhotoPicker = onBeforeLaunchPhotoPicker,
+        onPickOcrImage = onPickOcrImage,
         modifier = modifier,
     )
 }
@@ -136,12 +195,28 @@ private fun rememberLedgerRouteViewModels(
     repository: LedgerRepository,
     clock: () -> Long,
     zoneId: ZoneId,
+    receiptOcrRecognizer: ReceiptOcrRecognizer?,
+    safArtifactExporter: SafArtifactExporter?,
+    safStorageManager: SafStorageManager?,
+    receiptArchiver: ReceiptScreenshotArchiver?,
 ): LedgerRouteViewModels {
+    val ocrDeps = rememberLedgerOcrDependencies(
+        receiptOcrRecognizer = receiptOcrRecognizer,
+        safArtifactExporter = safArtifactExporter,
+        safStorageManager = safStorageManager,
+        receiptArchiver = receiptArchiver,
+    )
     val home: LedgerHomeViewModel = viewModel(
         factory = LedgerHomeViewModel.factory(repository = repository, clock = clock, zoneId = zoneId),
     )
     val quickEntry: QuickEntryViewModel = viewModel(
-        factory = QuickEntryViewModel.factory(repository = repository, clock = clock, zoneId = zoneId),
+        factory = QuickEntryViewModel.factory(
+            repository = repository,
+            clock = clock,
+            zoneId = zoneId,
+            receiptOcrRecognizer = ocrDeps.recognizer,
+            receiptArchiver = ocrDeps.archiver,
+        ),
     )
     val edit: TransactionEditViewModel = viewModel(
         factory = TransactionEditViewModel.factory(repository = repository, clock = clock, zoneId = zoneId),
@@ -174,6 +249,8 @@ private fun LedgerRouteBody(
     onOpenEdit: (Long) -> Unit,
     onOpenRecycleBin: () -> Unit,
     onReturnHome: () -> Unit,
+    onBeforeLaunchPhotoPicker: () -> Unit,
+    onPickOcrImage: ((PickVisualMediaRequest, (Uri?) -> Unit) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     when (routeMode) {
@@ -207,6 +284,8 @@ private fun LedgerRouteBody(
             uiState = quickEntryState,
             snackbarHostState = snackbars.quickEntry,
             viewModel = viewModels.quickEntry,
+            onBeforeLaunchPhotoPicker = onBeforeLaunchPhotoPicker,
+            onPickOcrImage = onPickOcrImage,
             onNavigateBack = onReturnHome,
             modifier = modifier,
         )
@@ -304,14 +383,43 @@ private fun QuickEntryRouteContent(
     uiState: QuickEntryUiState,
     snackbarHostState: SnackbarHostState,
     viewModel: QuickEntryViewModel,
+    onBeforeLaunchPhotoPicker: () -> Unit,
+    onPickOcrImage: ((PickVisualMediaRequest, (Uri?) -> Unit) -> Unit)?,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val chatCallbacks = remember(viewModel) {
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri: Uri? ->
+        viewModel.onOcrPhotoPicked(uri)
+    }
+    val launchPhotoPicker: () -> Unit = remember(
+        viewModel,
+        onBeforeLaunchPhotoPicker,
+        onPickOcrImage,
+        photoPickerLauncher,
+    ) {
+        {
+            val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            onBeforeLaunchPhotoPicker()
+            try {
+                if (onPickOcrImage != null) {
+                    onPickOcrImage(request, viewModel::onOcrPhotoPicked)
+                } else {
+                    photoPickerLauncher.launch(request)
+                }
+            } catch (_: ActivityNotFoundException) {
+                viewModel.onOcrPickerUnavailable()
+            }
+        }
+    }
+    val chatCallbacks = remember(viewModel, launchPhotoPicker) {
         ChatQuickEntryCallbacks(
             onInputChange = viewModel::onChatInputChange,
             onClearInput = viewModel::clearChatInput,
             onParseClick = viewModel::parseChatInput,
+            onOcrPickClick = launchPhotoPicker,
+            onToggleArchiveReceipt = viewModel::onToggleArchiveReceipt,
             onDismissConfirmation = viewModel::dismissChatConfirmation,
             onItemSelectedToggle = viewModel::onChatItemSelectedToggle,
             onItemRemove = viewModel::onChatItemRemove,

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.nullcost.core.parser.CategoryCorrectionEngine
 import com.nullcost.core.parser.ChatExpenseParser
+import com.nullcost.core.parser.OcrReceiptParser
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
@@ -26,9 +27,12 @@ class QuickEntryViewModel(
     internal val zoneId: ZoneId = ZoneId.systemDefault(),
     internal val batchRecorder: suspend (List<QuickTransactionDraft>, List<Long>) -> List<Long> =
         repository::recordTransactionsBatch,
+    internal val receiptOcrRecognizer: ReceiptOcrRecognizer? = null,
+    internal val receiptArchiver: ReceiptScreenshotArchiver? = null,
 ) : ViewModel() {
     private val initialZonedTime = Instant.ofEpochMilli(clock()).atZone(zoneId)
     internal val chatParser: ChatExpenseParser = ChatExpenseParser()
+    internal val ocrParser: OcrReceiptParser = OcrReceiptParser()
     internal val correctionEngine: CategoryCorrectionEngine = CategoryCorrectionEngine()
     internal val correctionLearnMutex: Mutex = Mutex()
     internal val vmScope: CoroutineScope get() = viewModelScope
@@ -264,6 +268,8 @@ class QuickEntryViewModel(
             repository: LedgerRepository,
             clock: () -> Long = System::currentTimeMillis,
             zoneId: ZoneId = ZoneId.systemDefault(),
+            receiptOcrRecognizer: ReceiptOcrRecognizer? = null,
+            receiptArchiver: ReceiptScreenshotArchiver? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -274,6 +280,8 @@ class QuickEntryViewModel(
                     repository = repository,
                     clock = clock,
                     zoneId = zoneId,
+                    receiptOcrRecognizer = receiptOcrRecognizer,
+                    receiptArchiver = receiptArchiver,
                 ) as T
             }
         }

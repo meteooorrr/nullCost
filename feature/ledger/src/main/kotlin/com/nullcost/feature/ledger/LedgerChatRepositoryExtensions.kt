@@ -116,8 +116,10 @@ suspend fun LedgerRepository.recordTransactionsBatch(
                 accountId = draft.accountId,
                 targetAccountId = draft.targetAccountId,
                 note = trimmedNote,
+                merchant = draft.merchant.trim(),
                 tagIds = distinctTagIds,
                 excludeFromStats = resolvedExclude,
+                receiptRelativePath = draft.receiptRelativePath,
                 createdAtEpochMillis = now,
                 updatedAtEpochMillis = now,
             )

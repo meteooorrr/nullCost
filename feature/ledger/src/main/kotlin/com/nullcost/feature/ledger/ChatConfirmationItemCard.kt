@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -60,6 +61,8 @@ fun chatConfirmNoteTag(draftId: Long): String = "chat_confirm_note_$draftId"
 
 fun chatConfirmLearnedBadgeTag(draftId: Long): String = "chat_confirm_learned_$draftId"
 
+fun chatConfirmOcrBadgeTag(draftId: Long): String = "chat_confirm_ocr_badge_$draftId"
+
 @Composable
 internal fun ChatConfirmationItemCard(
     item: ChatConfirmationDraftItem,
@@ -99,6 +102,14 @@ internal fun ChatConfirmationItemCard(
                 onTypeChange = { callbacks.onItemTypeChange(item.draftId, it) },
                 onRemove = { callbacks.onItemRemove(item.draftId) },
             )
+
+            if (item.ocrSourceBadge != null) {
+                ChatCardOcrSourceBadge(
+                    draftId = item.draftId,
+                    badge = item.ocrSourceBadge,
+                    detail = item.ocrSourceDetail,
+                )
+            }
 
             ChatCardAmountField(
                 item = item,
@@ -319,6 +330,59 @@ private fun ChatCardHintsSection(item: ChatConfirmationDraftItem) {
             style = MaterialTheme.typography.labelSmall,
             color = NullCostTheme.colors.warning,
         )
+    }
+
+    if (item.excludeFromStatsReason != null) {
+        Text(
+            text = item.excludeFromStatsReason,
+            style = MaterialTheme.typography.labelSmall,
+            color = NullCostTheme.colors.warning,
+        )
+    }
+}
+
+@Composable
+private fun ChatCardOcrSourceBadge(
+    draftId: Long,
+    badge: String,
+    detail: String?,
+) {
+    val spacing = NullCostTheme.spacing
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(chatConfirmOcrBadgeTag(draftId)),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = spacing.sm, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.DocumentScanner,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(16.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                if (detail != null) {
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 

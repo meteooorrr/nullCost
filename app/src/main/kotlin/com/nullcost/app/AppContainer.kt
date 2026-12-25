@@ -17,6 +17,10 @@ import com.nullcost.feature.assets.AssetsRepository
 import com.nullcost.feature.assets.LoanRepository
 import com.nullcost.feature.assets.SavingsPlanRepository
 import com.nullcost.feature.ledger.LedgerRepository
+import com.nullcost.feature.ledger.MlKitChineseReceiptOcrRecognizer
+import com.nullcost.feature.ledger.ReceiptOcrRecognizer
+import com.nullcost.feature.ledger.ReceiptScreenshotArchiver
+import com.nullcost.feature.ledger.SafReceiptScreenshotArchiver
 import com.nullcost.feature.settings.CategoryTagRepository
 import com.nullcost.feature.settings.MigrationBackupRepository
 import com.nullcost.feature.stats.StatsRepository
@@ -42,6 +46,18 @@ class AppContainer(
 
     val ledgerRepository: LedgerRepository by lazy {
         LedgerRepository(database = database)
+    }
+
+    val receiptOcrRecognizer: ReceiptOcrRecognizer by lazy {
+        MlKitChineseReceiptOcrRecognizer(context = appContext)
+    }
+
+    val receiptScreenshotArchiver: ReceiptScreenshotArchiver by lazy {
+        SafReceiptScreenshotArchiver(
+            context = appContext,
+            safArtifactExporter = safArtifactExporter,
+            safStorageManager = safStorageManager,
+        )
     }
 
     val statsRepository: StatsRepository by lazy {

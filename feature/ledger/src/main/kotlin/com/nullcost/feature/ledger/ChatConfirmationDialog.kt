@@ -15,8 +15,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,6 +54,7 @@ const val CHAT_CONFIRM_UNRECOGNIZED_BANNER_TAG: String = "chat_confirm_unrecogni
 const val CHAT_CONFIRM_ERROR_TEXT_TAG: String = "chat_confirm_error_text"
 const val CHAT_CONFIRM_CANCEL_BUTTON_TAG: String = "chat_confirm_cancel_button"
 const val CHAT_CONFIRM_SUBMIT_BUTTON_TAG: String = "chat_confirm_submit_button"
+const val CHAT_CONFIRM_ARCHIVE_RECEIPT_TOGGLE_TAG: String = "chat_confirm_archive_receipt_toggle"
 
 @Composable
 internal fun ChatConfirmationDialog(
@@ -144,6 +147,15 @@ private fun ChatConfirmationItemsList(
         if (chat.unrecognizedSegments.isNotEmpty()) {
             item(key = "unrecognized_banner") {
                 ChatUnrecognizedBanner(segments = chat.unrecognizedSegments)
+            }
+        }
+        if (chat.pendingReceiptUri != null && chat.canArchiveReceipt) {
+            item(key = "archive_receipt_toggle") {
+                OcrArchiveReceiptToggleRow(
+                    checked = chat.archiveReceiptOnConfirm,
+                    enabled = !chat.isConfirming,
+                    onCheckedChange = callbacks.onToggleArchiveReceipt,
+                )
             }
         }
         items(chat.draftItems, key = { it.draftId }) { item ->
@@ -313,6 +325,46 @@ private fun ChatUnrecognizedBanner(segments: List<String>) {
             )
             Text(
                 text = "以下片段未识别到有效金额：${segments.joinToString("、")}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OcrArchiveReceiptToggleRow(
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val spacing = NullCostTheme.spacing
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.sm, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+        ) {
+            Checkbox(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled,
+                modifier = Modifier.testTag(CHAT_CONFIRM_ARCHIVE_RECEIPT_TOGGLE_TAG),
+            )
+            Icon(
+                imageVector = Icons.Outlined.FolderCopy,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "同时归档原截图到公共目录 receipts/YYYY/MM/",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )

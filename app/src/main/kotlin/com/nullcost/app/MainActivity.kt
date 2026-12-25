@@ -36,6 +36,8 @@ import com.nullcost.feature.assets.SavingsPlanRepository
 import com.nullcost.feature.ledger.LEDGER_ROUTE
 import com.nullcost.feature.ledger.LedgerRepository
 import com.nullcost.feature.ledger.LedgerRoute
+import com.nullcost.feature.ledger.ReceiptOcrRecognizer
+import com.nullcost.feature.ledger.ReceiptScreenshotArchiver
 import com.nullcost.feature.settings.CategoryTagRepository
 import com.nullcost.feature.settings.MigrationBackupRepository
 import com.nullcost.feature.settings.SETTINGS_ROUTE
@@ -54,6 +56,8 @@ class MainActivity : ComponentActivity() {
                 ProvidePrivacyMask(controller = privacyController) {
                     NullCostAppShell(
                         ledgerRepository = container.ledgerRepository,
+                        receiptOcrRecognizer = container.receiptOcrRecognizer,
+                        receiptScreenshotArchiver = container.receiptScreenshotArchiver,
                         statsRepository = container.statsRepository,
                         safArtifactExporter = container.safArtifactExporter,
                         assetsRepository = container.assetsRepository,
@@ -82,6 +86,8 @@ private enum class TopDestination(
 @Composable
 fun NullCostAppShell(
     ledgerRepository: LedgerRepository? = null,
+    receiptOcrRecognizer: ReceiptOcrRecognizer? = null,
+    receiptScreenshotArchiver: ReceiptScreenshotArchiver? = null,
     statsRepository: StatsRepository? = null,
     safArtifactExporter: SafArtifactExporter? = null,
     assetsRepository: AssetsRepository? = null,
@@ -127,7 +133,14 @@ fun NullCostAppShell(
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding),
         ) {
-            composable(LEDGER_ROUTE) { LedgerRoute(repository = ledgerRepository) }
+            composable(LEDGER_ROUTE) {
+                LedgerRoute(
+                    repository = ledgerRepository,
+                    receiptOcrRecognizer = receiptOcrRecognizer,
+                    safArtifactExporter = safArtifactExporter,
+                    receiptArchiver = receiptScreenshotArchiver,
+                )
+            }
             composable(STATS_ROUTE) {
                 StatsRoute(
                     repository = statsRepository,

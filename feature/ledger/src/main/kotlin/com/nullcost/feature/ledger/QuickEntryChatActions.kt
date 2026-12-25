@@ -1,7 +1,10 @@
 package com.nullcost.feature.ledger
 
+import android.net.Uri
 import com.nullcost.core.parser.parseWithCorrections
 import java.time.Instant
+import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -26,9 +29,9 @@ fun QuickEntryViewModel.parseChatInput() {
         chatState.update { it.copy(inputError = "请输入记账内容，例如：午饭28 奶茶15 微信") }
         return
     }
-    if (chatState.value.isParsing) return
+    if (chatState.value.isParsing || chatState.value.isOcrRecognizing) return
 
-    chatState.update { it.copy(isParsing = true, inputError = null) }
+    chatState.update { it.copy(isParsing = true, inputError = null, ocrError = null) }
     vmScope.launch {
         runCatching {
             val rules = repository.getCorrectionRules()
@@ -64,11 +67,15 @@ fun QuickEntryViewModel.parseChatInput() {
                         it.copy(
                             isParsing = false,
                             inputError = null,
+                            ocrError = null,
                             isConfirmationOpen = true,
                             draftItems = draftItems,
                             unrecognizedSegments = unrecognized,
                             learningBannerMessage = null,
                             confirmationError = null,
+                            pendingReceiptUri = null,
+                            canArchiveReceipt = false,
+                            archiveReceiptOnConfirm = false,
                         )
                     }
                 }
@@ -94,6 +101,9 @@ fun QuickEntryViewModel.dismissChatConfirmation() {
             unrecognizedSegments = emptyList(),
             learningBannerMessage = null,
             confirmationError = null,
+            pendingReceiptUri = null,
+            canArchiveReceipt = false,
+            archiveReceiptOnConfirm = false,
         )
     }
 }
@@ -112,6 +122,9 @@ fun QuickEntryViewModel.onChatItemRemove(draftId: Long) {
                 unrecognizedSegments = emptyList(),
                 learningBannerMessage = null,
                 confirmationError = null,
+                pendingReceiptUri = null,
+                canArchiveReceipt = false,
+                archiveReceiptOnConfirm = false,
             )
         } else {
             state.copy(draftItems = remaining, confirmationError = null)
@@ -154,7 +167,16 @@ fun QuickEntryViewModel.onChatItemAccountChange(draftId: Long, accountId: Long?)
 }
 
 fun QuickEntryViewModel.onChatItemDateChange(draftId: Long, epochDay: Long) {
-    updateChatItem(draftId) { it.copy(localDateEpochDay = epochDay) }
+    updateChatItem(draftId) { item ->
+        item.copy(
+            localDateEpochDay = epochDay,
+            exactOccurredAtEpochMillis = resolveUpdatedExactTimestamp(
+                existingExactEpochMillis = item.exactOccurredAtEpochMillis,
+                newLocalDateEpochDay = epochDay,
+                zoneId = zoneId,
+            ),
+        )
+    }
 }
 
 fun QuickEntryViewModel.onChatItemNoteChange(draftId: Long, note: String) {
@@ -284,13 +306,49 @@ fun QuickEntryViewModel.confirmChatItems() {
 
     chatState.update { it.copy(isConfirming = true, confirmationError = null) }
     val successMessage = validation.successMessage
+    val archiveUriString = if (currentChat.archiveReceiptOnConfirm && receiptArchiver != null) {
+        currentChat.pendingReceiptUri
+    } else {
+        null
+    }
     vmScope.launch {
         runCatching {
-            batchRecorder(validation.drafts, validation.matchedRuleIds)
+            val archivedPath = if (archiveUriString != null) {
+                val primaryDraft = validation.drafts.first()
+                val archiveDate = LocalDate.ofEpochDay(primaryDraft.localDateEpochDay)
+                val fileName = buildOcrArchiveFileName(
+                    date = archiveDate,
+                    merchant = primaryDraft.merchant.ifBlank { primaryDraft.note },
+                    nowMillis = clock(),
+                )
+                runCatching {
+                    receiptArchiver?.archive(
+                        imageUri = Uri.parse(archiveUriString),
+                        date = archiveDate,
+                        fileName = fileName,
+                    )
+                }.onFailure { error ->
+                    if (error is CancellationException) throw error
+                }.getOrNull()
+            } else {
+                null
+            }
+            val draftsToPersist = if (archivedPath != null) {
+                validation.drafts.map { it.copy(receiptRelativePath = archivedPath) }
+            } else {
+                validation.drafts
+            }
+            batchRecorder(draftsToPersist, validation.matchedRuleIds)
+            archivedPath
         }.fold(
-            onSuccess = {
+            onSuccess = { archivedPath ->
+                val finalMessage = when {
+                    successMessage == null -> null
+                    archivedPath != null -> "$successMessage（已归档截图）"
+                    else -> successMessage
+                }
                 chatState.value = ChatQuickEntryState()
-                updateDraft { it.copy(statusMessage = successMessage) }
+                updateDraft { it.copy(statusMessage = finalMessage) }
             },
             onFailure = { error ->
                 chatState.update {

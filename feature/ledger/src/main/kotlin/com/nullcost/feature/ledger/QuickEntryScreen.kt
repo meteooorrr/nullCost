@@ -25,10 +25,12 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Dialpad
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.FlashOn
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -45,6 +47,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -127,7 +130,14 @@ fun QuickEntryScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag(QUICK_ENTRY_SCREEN_TAG),
-        topBar = { QuickEntryTopBar(onNavigateBack = onNavigateBack) },
+        topBar = {
+            QuickEntryTopBar(
+                isOcrRecognizing = uiState.chat.isOcrRecognizing,
+                isOcrBusy = uiState.chat.isOcrRecognizing || uiState.chat.isParsing,
+                onOcrPickClick = chatCallbacks.onOcrPickClick,
+                onNavigateBack = onNavigateBack,
+            )
+        },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { innerPadding ->
         QuickEntryBodyContent(
@@ -193,7 +203,12 @@ fun QuickEntryScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QuickEntryTopBar(onNavigateBack: (() -> Unit)?) {
+private fun QuickEntryTopBar(
+    isOcrRecognizing: Boolean,
+    isOcrBusy: Boolean,
+    onOcrPickClick: () -> Unit,
+    onNavigateBack: (() -> Unit)?,
+) {
     TopAppBar(
         title = { Text(text = "记账") },
         navigationIcon = {
@@ -209,7 +224,33 @@ private fun QuickEntryTopBar(onNavigateBack: (() -> Unit)?) {
                 }
             }
         },
-        actions = { PrivacyEyeToggleButton() },
+        actions = {
+            TextButton(
+                onClick = onOcrPickClick,
+                enabled = !isOcrBusy,
+                modifier = Modifier.testTag(OCR_ENTRY_BUTTON_TAG),
+            ) {
+                if (isOcrRecognizing) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier
+                            .size(14.dp)
+                            .testTag(OCR_ENTRY_LOADING_TAG),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = "识别中", style = MaterialTheme.typography.labelLarge)
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.DocumentScanner,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = "截图识别", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            PrivacyEyeToggleButton()
+        },
     )
 }
 

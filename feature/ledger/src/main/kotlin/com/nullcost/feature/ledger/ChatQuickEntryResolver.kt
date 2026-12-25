@@ -6,6 +6,8 @@ import com.nullcost.core.model.Category
 import com.nullcost.core.model.TransactionType
 import com.nullcost.core.parser.CorrectedChatParseResult
 import com.nullcost.core.parser.CorrectedChatTransaction
+import com.nullcost.core.parser.CorrectedOcrReceiptParseResult
+import java.time.ZoneId
 
 /**
  * Pure helper mapping `:core:parser`'s offline [CorrectedChatParseResult] into editable
@@ -80,6 +82,35 @@ internal object ChatQuickEntryResolver {
             isUserCorrectedMatch = matchApplied && item.isUserCorrected,
             matchedUserRuleId = matchedUserRuleId,
             wasDetectedAsRefund = wasRefund,
+        )
+    }
+
+    fun resolveOcrDraftItem(
+        correctedOcr: CorrectedOcrReceiptParseResult,
+        activeCategories: List<Category>,
+        activeAccounts: List<Account>,
+        zoneId: ZoneId,
+        nextDraftId: () -> Long,
+    ): ChatConfirmationDraftItem {
+        val receipt = correctedOcr.receipt
+        val item = correctedOcr.correctedTransaction
+        val base = resolveDraftItems(
+            corrected = CorrectedChatParseResult(
+                items = listOf(item),
+                unrecognizedSegments = emptyList(),
+                rawInput = receipt.rawText,
+            ),
+            activeCategories = activeCategories,
+            activeAccounts = activeAccounts,
+            nextDraftId = nextDraftId,
+        ).single()
+        val exactEpochMillis = receipt.occurredAt?.atZone(zoneId)?.toInstant()?.toEpochMilli()
+        return base.copy(
+            exactOccurredAtEpochMillis = exactEpochMillis,
+            excludeFromStats = receipt.excludeFromStats,
+            excludeFromStatsReason = receipt.excludeFromStatsReason,
+            ocrSourceBadge = buildOcrSourceBadge(receipt),
+            ocrSourceDetail = buildOcrSourceDetail(receipt),
         )
     }
 

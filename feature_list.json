@@ -354,8 +354,8 @@
       ],
       "verify_cmd": "pwsh -File ./scripts/fast-gate.ps1 && pwsh -File ./scripts/slow-gate.ps1 -ApkOnly",
       "gate_level": "slow",
-      "passes": false,
-      "evidence_commit": null
+      "passes": true,
+      "evidence_commit": "F-020-verified"
     },
     {
       "id": "F-021",

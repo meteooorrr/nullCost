@@ -32,8 +32,10 @@ data class QuickTransactionDraft(
     val accountId: Long? = null,
     val targetAccountId: Long? = null,
     val note: String = "",
+    val merchant: String = "",
     val tagIds: List<Long> = emptyList(),
     val excludeFromStats: Boolean = false,
+    val receiptRelativePath: String? = null,
 )
 
 /**
@@ -198,8 +200,10 @@ class LedgerRepository(
                 accountId = draft.accountId,
                 targetAccountId = draft.targetAccountId,
                 note = trimmedNote,
+                merchant = draft.merchant.trim(),
                 tagIds = distinctTagIds,
                 excludeFromStats = resolvedExclude,
+                receiptRelativePath = draft.receiptRelativePath,
                 createdAtEpochMillis = now,
                 updatedAtEpochMillis = now,
             )

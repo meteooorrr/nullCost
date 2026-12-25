@@ -33,14 +33,19 @@ const val CHAT_ENTRY_INPUT_TAG: String = "chat_entry_input"
 const val CHAT_ENTRY_CLEAR_BUTTON_TAG: String = "chat_entry_clear_button"
 const val CHAT_ENTRY_PARSE_BUTTON_TAG: String = "chat_entry_parse_button"
 const val CHAT_ENTRY_ERROR_TEXT_TAG: String = "chat_entry_error_text"
+const val OCR_ENTRY_BUTTON_TAG: String = "ocr_entry_button"
+const val OCR_ENTRY_LOADING_TAG: String = "ocr_entry_loading"
+const val OCR_ENTRY_ERROR_TEXT_TAG: String = "ocr_entry_error_text"
 
 /**
- * Grouped callbacks for the conversational quick-entry bar and multi-item confirmation dialog.
+ * Grouped callbacks for the conversational quick-entry bar, offline OCR entry, and confirmation dialog.
  */
 data class ChatQuickEntryCallbacks(
     val onInputChange: (String) -> Unit = {},
     val onClearInput: () -> Unit = {},
     val onParseClick: () -> Unit = {},
+    val onOcrPickClick: () -> Unit = {},
+    val onToggleArchiveReceipt: (Boolean) -> Unit = {},
     val onDismissConfirmation: () -> Unit = {},
     val onItemSelectedToggle: (Long, Boolean) -> Unit = { _, _ -> },
     val onItemRemove: (Long) -> Unit = {},
@@ -91,7 +96,7 @@ internal fun ChatQuickEntryCard(
 
                 FilledTonalButton(
                     onClick = onParseClick,
-                    enabled = !state.isParsing,
+                    enabled = !state.isParsing && !state.isOcrRecognizing,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                     modifier = Modifier.testTag(CHAT_ENTRY_PARSE_BUTTON_TAG),
                 ) {
@@ -109,6 +114,15 @@ internal fun ChatQuickEntryCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag(CHAT_ENTRY_ERROR_TEXT_TAG),
+                )
+            }
+
+            if (state.ocrError != null) {
+                Text(
+                    text = state.ocrError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag(OCR_ENTRY_ERROR_TEXT_TAG),
                 )
             }
         }
