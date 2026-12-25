@@ -24,6 +24,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.nullcost.core.storage.SafArtifactExporter
 import com.nullcost.core.ui.NullCostTheme
 import com.nullcost.core.ui.ProvidePrivacyMask
 import com.nullcost.core.ui.rememberPrivacyMaskController
@@ -53,6 +54,7 @@ class MainActivity : ComponentActivity() {
                     NullCostAppShell(
                         ledgerRepository = container.ledgerRepository,
                         statsRepository = container.statsRepository,
+                        safArtifactExporter = container.safArtifactExporter,
                         assetsRepository = container.assetsRepository,
                         savingsPlanRepository = container.savingsPlanRepository,
                         loanRepository = container.loanRepository,
@@ -79,6 +81,7 @@ private enum class TopDestination(
 fun NullCostAppShell(
     ledgerRepository: LedgerRepository? = null,
     statsRepository: StatsRepository? = null,
+    safArtifactExporter: SafArtifactExporter? = null,
     assetsRepository: AssetsRepository? = null,
     savingsPlanRepository: SavingsPlanRepository? = null,
     loanRepository: LoanRepository? = null,
@@ -122,7 +125,12 @@ fun NullCostAppShell(
                 .consumeWindowInsets(innerPadding),
         ) {
             composable(LEDGER_ROUTE) { LedgerRoute(repository = ledgerRepository) }
-            composable(STATS_ROUTE) { StatsRoute(repository = statsRepository) }
+            composable(STATS_ROUTE) {
+                StatsRoute(
+                    repository = statsRepository,
+                    safArtifactExporter = safArtifactExporter,
+                )
+            }
             composable(ASSETS_ROUTE) {
                 AssetsRoute(
                     repository = assetsRepository,

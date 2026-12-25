@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import java.time.LocalDate
+import java.time.LocalDateTime
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,7 +25,17 @@ class StatsViewModel(
     private val repository: StatsRepository,
     private val todayProvider: () -> LocalDate = LocalDate::now,
     initialGranularity: StatsGranularity = StatsGranularity.MONTH,
+    private val exportCoordinator: StatsReportExportCoordinator = StatsReportExportCoordinator(),
+    private val generatedAtProvider: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
+    private val exportController = StatsReportExportController(
+        scope = viewModelScope,
+        coordinator = exportCoordinator,
+        generatedAtProvider = generatedAtProvider,
+    )
+    val exportState: StateFlow<StatsReportExportUiState> = exportController.state
+    val hasSafExporter: Boolean
+        get() = exportCoordinator.hasSafExporter
     private val initialToday: LocalDate = todayProvider()
     private val initialPeriod: StatsPeriod = StatsPeriodEngine.periodFor(
         granularity = initialGranularity,
@@ -331,6 +342,10 @@ class StatsViewModel(
         }
     }
 
+    fun onExportAction(action: StatsExportAction) {
+        exportController.handle(action = action, uiState = uiState.value)
+    }
+
     private fun updateSelectedPeriod(transform: (StatsPeriod) -> StatsPeriod) {
         val current = selectedPeriodFlow.value
         val updated = transform(current)
@@ -347,6 +362,8 @@ class StatsViewModel(
             repository: StatsRepository,
             todayProvider: () -> LocalDate = LocalDate::now,
             initialGranularity: StatsGranularity = StatsGranularity.MONTH,
+            exportCoordinator: StatsReportExportCoordinator = StatsReportExportCoordinator(),
+            generatedAtProvider: () -> LocalDateTime = LocalDateTime::now,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -357,6 +374,8 @@ class StatsViewModel(
                     repository = repository,
                     todayProvider = todayProvider,
                     initialGranularity = initialGranularity,
+                    exportCoordinator = exportCoordinator,
+                    generatedAtProvider = generatedAtProvider,
                 ) as T
             }
         }
