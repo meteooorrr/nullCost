@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.nullcost.core.database.NullCostDatabase
@@ -101,7 +102,7 @@ class DataBackupUiTest {
         }
 
         composeRule.onNodeWithTag(SETTINGS_HUB_TAG).assertIsDisplayed()
-        composeRule.onNodeWithTag(SETTINGS_ENTRY_BACKUP_TAG).performClick()
+        composeRule.onNodeWithTag(SETTINGS_ENTRY_BACKUP_TAG).performScrollTo().performClick()
 
         composeRule.onNodeWithTag(DATA_BACKUP_SCREEN_TAG).assertIsDisplayed()
         composeRule.onNodeWithTag(DATA_BACKUP_SAF_STATUS_CARD_TAG).assertIsDisplayed()

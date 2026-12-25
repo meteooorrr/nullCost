@@ -467,6 +467,74 @@ class AppContainerTest {
         }
     }
 
+    @Test
+    fun billImportIntegratesWithLedgerAndStatsWithoutMutatingExistingAccountBalances() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val inMemoryDb = NullCostDatabaseFactory.createInMemory(context, allowMainThreadQueries = true)
+        try {
+            val container = AppContainer(appContext = context, databaseOverride = inMemoryDb)
+            container.categoryTagRepository.ensureDefaultCategoriesSeeded()
+
+            val bankId = container.assetsRepository.createAccount(
+                AccountCreateDraft(
+                    name = "招商银行储蓄卡",
+                    type = AccountType.BANK_CARD,
+                    initialBalance = Money.ofYuan(10_000L),
+                ),
+            )
+
+            val weChatBillCsv = """
+                交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注
+                2026-05-10 08:30:00,商户消费,瑞幸咖啡,生椰拿铁,支出,¥18.50,招商银行储蓄卡,支付成功,wx101,m101,/
+                2026-05-10 12:15:00,商户消费,美团外卖,午饭,支出,¥31.50,招商银行储蓄卡,支付成功,wx102,m102,/
+                2026-05-10 18:00:00,微信红包,好友,生日红包,收入,¥100.00,零钱,已存入零钱,wx103,m103,/
+            """.trimIndent()
+
+            val preview = container.billImportRepository.prepareWeChatPreview(
+                bytes = weChatBillCsv.toByteArray(Charsets.UTF_8),
+                fileName = "wechat_may_2026.csv",
+            ).getOrThrow()
+            assertEquals(3, preview.selectedImportCount)
+
+            val commitResult = container.billImportRepository.commitImport(preview).getOrThrow()
+            assertEquals(3, commitResult.importedCount)
+
+            // Account balance MUST stay exact ¥10,000.00 after historical import
+            assertEquals(Money.ofYuan(10_000L), container.assetsRepository.getAccountById(bankId)!!.balance)
+
+            // Imported transactions appear in LedgerRepository & StatsRepository
+            val day = LocalDate.of(2026, 5, 10).toEpochDay()
+            val ledgerRows = container.ledgerRepository.observeTransactionsByDateRange(day, day).first()
+            assertEquals(3, ledgerRows.size)
+            assertTrue(ledgerRows.all { it.accountId == null && it.targetAccountId == null })
+
+            val maySnapshot = container.statsRepository
+                .observePeriodSnapshot(StatsPeriodEngine.monthOf(year = 2026, month = 5))
+                .first()
+            assertEquals(Money.ofCents(5_000L), maySnapshot.summary.totalExpense)
+            assertEquals(Money.ofCents(10_000L), maySnapshot.summary.totalIncome)
+
+            // Re-importing the exact same bill flags all 3 rows as duplicates with defaultSkip = true
+            val reimportPreview = container.billImportRepository.prepareWeChatPreview(
+                bytes = weChatBillCsv.toByteArray(Charsets.UTF_8),
+                fileName = "wechat_may_2026.csv",
+            ).getOrThrow()
+            assertEquals(0, reimportPreview.selectedImportCount)
+            assertEquals(3, reimportPreview.skippedDuplicateCount)
+            assertTrue(reimportPreview.rows.all { it.duplicateAssessment.defaultSkip && it.skipImport })
+
+            // Batch revert soft-deletes all imported rows to recycle bin while bank balance STILL stays ¥10,000.00
+            val revertResult = container.billImportRepository.revertImportBatch(commitResult.batchId).getOrThrow()
+            assertEquals(3, revertResult.softDeletedCount)
+            assertTrue(container.ledgerRepository.observeTransactionsByDateRange(day, day).first().isEmpty())
+            val recycleBinRows = container.ledgerRepository.observeDeletedTransactions().first()
+            assertEquals(3, recycleBinRows.size)
+            assertEquals(Money.ofYuan(10_000L), container.assetsRepository.getAccountById(bankId)!!.balance)
+        } finally {
+            inMemoryDb.close()
+        }
+    }
+
     private suspend fun seedSavingsPlanIntegrationData(
         container: AppContainer,
         today: LocalDate,

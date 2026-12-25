@@ -35,6 +35,7 @@ internal object DataBackupUriIo {
         contentResolver: ContentResolver,
         uri: Uri,
         maxBytes: Int,
+        fileLabel: String = "备份文件",
     ): BoundedUriReadOutcome {
         val stream = try {
             contentResolver.openInputStream(uri)
@@ -42,12 +43,14 @@ internal object DataBackupUriIo {
             null
         } catch (_: IOException) {
             null
-        } ?: return BoundedUriReadOutcome(errorMessage = "无法打开所选备份文件")
+        } ?: return BoundedUriReadOutcome(errorMessage = "无法打开所选$fileLabel")
 
         return try {
-            stream.use { input -> readBoundedStream(input = input, maxBytes = maxBytes) }
+            stream.use { input ->
+                readBoundedStream(input = input, maxBytes = maxBytes, fileLabel = fileLabel)
+            }
         } catch (_: IOException) {
-            BoundedUriReadOutcome(errorMessage = "读取备份文件内容失败")
+            BoundedUriReadOutcome(errorMessage = "读取${fileLabel}内容失败")
         }
     }
 
@@ -80,6 +83,7 @@ internal object DataBackupUriIo {
     private fun readBoundedStream(
         input: InputStream,
         maxBytes: Int,
+        fileLabel: String,
     ): BoundedUriReadOutcome {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(URI_READ_BUFFER_SIZE)
@@ -89,7 +93,7 @@ internal object DataBackupUriIo {
             if (read < 0) break
             total += read
             if (total > maxBytes) {
-                return BoundedUriReadOutcome(errorMessage = "所选备份文件超出安全体积上限")
+                return BoundedUriReadOutcome(errorMessage = "所选${fileLabel}超出安全体积上限")
             }
             out.write(buffer, 0, read)
         }

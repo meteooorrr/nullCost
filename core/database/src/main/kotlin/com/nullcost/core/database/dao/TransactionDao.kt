@@ -9,6 +9,7 @@ import com.nullcost.core.database.entity.TransactionEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
+@Suppress("TooManyFunctions")
 interface TransactionDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: TransactionEntity): Long
@@ -93,6 +94,15 @@ interface TransactionDao {
         """,
     )
     suspend fun restore(id: Long, updatedAtEpochMillis: Long): Int
+
+    @Query(
+        """
+        SELECT * FROM transactions
+        WHERE importBatchId = :importBatchId AND deletedAtEpochMillis IS NULL
+        ORDER BY id ASC
+        """,
+    )
+    suspend fun getActiveByImportBatch(importBatchId: Long): List<TransactionEntity>
 
     @Query(
         """

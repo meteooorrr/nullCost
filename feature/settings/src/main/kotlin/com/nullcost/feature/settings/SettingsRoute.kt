@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nullcost.core.ui.NullCostTheme
@@ -51,6 +53,7 @@ const val SETTINGS_ROUTE: String = "settings"
 const val SETTINGS_HUB_TAG: String = "settings_hub_screen"
 const val SETTINGS_ENTRY_CATEGORIES_TAG: String = "settings_entry_categories"
 const val SETTINGS_ENTRY_TAGS_TAG: String = "settings_entry_tags"
+const val SETTINGS_ENTRY_BILL_IMPORT_TAG: String = "settings_entry_bill_import"
 const val SETTINGS_ENTRY_BACKUP_TAG: String = "settings_entry_backup"
 const val SETTINGS_ENTRY_PRIVACY_LOCK_TAG: String = "settings_entry_privacy_lock"
 const val SETTINGS_BACK_BUTTON_TAG: String = "settings_back_button"
@@ -59,6 +62,7 @@ private enum class SettingsSection {
     HUB,
     CATEGORIES,
     TAGS,
+    BILL_IMPORT,
     DATA_BACKUP,
     PRIVACY_LOCK,
 }
@@ -67,6 +71,7 @@ private enum class SettingsSection {
 fun SettingsRoute(
     modifier: Modifier = Modifier,
     repository: CategoryTagRepository? = null,
+    billImportRepository: BillImportRepository? = null,
     migrationBackupRepository: MigrationBackupRepository? = null,
     privacyLockController: PrivacyLockController? = null,
     biometricGateway: BiometricAuthGateway? = null,
@@ -100,6 +105,7 @@ fun SettingsRoute(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
         viewModel = viewModel,
+        billImportRepository = billImportRepository,
         migrationBackupRepository = migrationBackupRepository,
         privacyLockController = privacyLockController,
         biometricGateway = biometricGateway,
@@ -119,6 +125,7 @@ private fun SettingsSectionContent(
     uiState: CategoryTagUiState,
     snackbarHostState: SnackbarHostState,
     viewModel: CategoryTagManagementViewModel,
+    billImportRepository: BillImportRepository?,
     migrationBackupRepository: MigrationBackupRepository?,
     privacyLockController: PrivacyLockController?,
     biometricGateway: BiometricAuthGateway?,
@@ -134,6 +141,7 @@ private fun SettingsSectionContent(
             snackbarHostState = snackbarHostState,
             onOpenCategories = { onNavigateSection(SettingsSection.CATEGORIES) },
             onOpenTags = { onNavigateSection(SettingsSection.TAGS) },
+            onOpenBillImport = { onNavigateSection(SettingsSection.BILL_IMPORT) },
             onOpenDataBackup = { onNavigateSection(SettingsSection.DATA_BACKUP) },
             onOpenPrivacyLock = { onNavigateSection(SettingsSection.PRIVACY_LOCK) },
             modifier = modifier,
@@ -164,36 +172,69 @@ private fun SettingsSectionContent(
             modifier = modifier,
         )
 
-        SettingsSection.DATA_BACKUP -> {
-            if (migrationBackupRepository != null) {
-                DataBackupRoute(
-                    repository = migrationBackupRepository,
-                    onBack = { onNavigateSection(SettingsSection.HUB) },
-                    modifier = modifier,
-                )
-            } else {
-                DataBackupUnavailableScreen(
-                    onBack = { onNavigateSection(SettingsSection.HUB) },
-                    modifier = modifier,
-                )
-            }
-        }
+        SettingsSection.BILL_IMPORT -> SettingsBillImportSection(
+            billImportRepository = billImportRepository,
+            onBack = { onNavigateSection(SettingsSection.HUB) },
+            modifier = modifier,
+        )
 
-        SettingsSection.PRIVACY_LOCK -> {
-            if (privacyLockController != null) {
-                PrivacyLockSettingsRoute(
-                    controller = privacyLockController,
-                    biometricGateway = biometricGateway ?: remember { BiometricAuthBridge() },
-                    onBack = { onNavigateSection(SettingsSection.HUB) },
-                    modifier = modifier,
-                )
-            } else {
-                PrivacyLockUnavailableScreen(
-                    onBack = { onNavigateSection(SettingsSection.HUB) },
-                    modifier = modifier,
-                )
-            }
-        }
+        SettingsSection.DATA_BACKUP -> SettingsDataBackupSection(
+            migrationBackupRepository = migrationBackupRepository,
+            onBack = { onNavigateSection(SettingsSection.HUB) },
+            modifier = modifier,
+        )
+
+        SettingsSection.PRIVACY_LOCK -> SettingsPrivacyLockSection(
+            privacyLockController = privacyLockController,
+            biometricGateway = biometricGateway,
+            onBack = { onNavigateSection(SettingsSection.HUB) },
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+private fun SettingsBillImportSection(
+    billImportRepository: BillImportRepository?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (billImportRepository != null) {
+        BillImportRoute(repository = billImportRepository, onBack = onBack, modifier = modifier)
+    } else {
+        BillImportUnavailableScreen(onBack = onBack, modifier = modifier)
+    }
+}
+
+@Composable
+private fun SettingsDataBackupSection(
+    migrationBackupRepository: MigrationBackupRepository?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (migrationBackupRepository != null) {
+        DataBackupRoute(repository = migrationBackupRepository, onBack = onBack, modifier = modifier)
+    } else {
+        DataBackupUnavailableScreen(onBack = onBack, modifier = modifier)
+    }
+}
+
+@Composable
+private fun SettingsPrivacyLockSection(
+    privacyLockController: PrivacyLockController?,
+    biometricGateway: BiometricAuthGateway?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (privacyLockController != null) {
+        PrivacyLockSettingsRoute(
+            controller = privacyLockController,
+            biometricGateway = biometricGateway ?: remember { BiometricAuthBridge() },
+            onBack = onBack,
+            modifier = modifier,
+        )
+    } else {
+        PrivacyLockUnavailableScreen(onBack = onBack, modifier = modifier)
     }
 }
 
@@ -252,6 +293,7 @@ private fun SettingsHubScreen(
     snackbarHostState: SnackbarHostState,
     onOpenCategories: () -> Unit,
     onOpenTags: () -> Unit,
+    onOpenBillImport: () -> Unit,
     onOpenDataBackup: () -> Unit,
     onOpenPrivacyLock: () -> Unit,
     modifier: Modifier = Modifier,
@@ -277,10 +319,10 @@ private fun SettingsHubScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = spacing.lg, vertical = spacing.md),
-            verticalArrangement = Arrangement.spacedBy(spacing.lg),
+                .padding(horizontal = spacing.lg, vertical = spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                 Text(
                     text = "账本配置",
                     style = MaterialTheme.typography.titleSmall,
@@ -319,7 +361,10 @@ private fun SettingsHubScreen(
                 onOpenPrivacyLock = onOpenPrivacyLock,
             )
 
-            SettingsDataMigrationSection(onOpenDataBackup = onOpenDataBackup)
+            SettingsDataMigrationSection(
+                onOpenBillImport = onOpenBillImport,
+                onOpenDataBackup = onOpenDataBackup,
+            )
 
             OfflinePrivacyBanner()
         }
@@ -345,7 +390,7 @@ private fun SettingsPrivacySecuritySection(
         else -> "未开启 · 本地指纹/面部与 PIN 码保护"
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
         Text(
             text = "安全与隐私",
             style = MaterialTheme.typography.titleSmall,
@@ -368,9 +413,12 @@ private fun SettingsPrivacySecuritySection(
 }
 
 @Composable
-private fun SettingsDataMigrationSection(onOpenDataBackup: () -> Unit) {
+private fun SettingsDataMigrationSection(
+    onOpenBillImport: () -> Unit,
+    onOpenDataBackup: () -> Unit,
+) {
     val spacing = NullCostTheme.spacing
-    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
         Text(
             text = "数据与迁移",
             style = MaterialTheme.typography.titleSmall,
@@ -381,13 +429,26 @@ private fun SettingsDataMigrationSection(onOpenDataBackup: () -> Unit) {
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 1.dp,
         ) {
-            SettingsEntryRow(
-                icon = Icons.Outlined.Backup,
-                title = "数据存储与迁移备份",
-                subtitle = "公开目录 SAF · 年度 CSV · 一键备份与全量恢复",
-                onClick = onOpenDataBackup,
-                modifier = Modifier.testTag(SETTINGS_ENTRY_BACKUP_TAG),
-            )
+            Column {
+                SettingsEntryRow(
+                    icon = Icons.Outlined.UploadFile,
+                    title = "历史账单导入",
+                    subtitle = "微信 / 支付宝 / 自定义表格 · 仅补录流水、支持按批次撤销",
+                    onClick = onOpenBillImport,
+                    modifier = Modifier.testTag(SETTINGS_ENTRY_BILL_IMPORT_TAG),
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = spacing.lg),
+                    color = NullCostTheme.colors.subtleDivider,
+                )
+                SettingsEntryRow(
+                    icon = Icons.Outlined.Backup,
+                    title = "数据存储与迁移备份",
+                    subtitle = "公开目录 SAF · 年度 CSV · 一键备份与全量恢复",
+                    onClick = onOpenDataBackup,
+                    modifier = Modifier.testTag(SETTINGS_ENTRY_BACKUP_TAG),
+                )
+            }
         }
     }
 }
@@ -405,7 +466,7 @@ private fun SettingsEntryRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = spacing.lg, vertical = spacing.md),
+            .padding(horizontal = spacing.lg, vertical = spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
@@ -433,6 +494,8 @@ private fun SettingsEntryRow(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 

@@ -21,6 +21,7 @@ import com.nullcost.feature.ledger.MlKitChineseReceiptOcrRecognizer
 import com.nullcost.feature.ledger.ReceiptOcrRecognizer
 import com.nullcost.feature.ledger.ReceiptScreenshotArchiver
 import com.nullcost.feature.ledger.SafReceiptScreenshotArchiver
+import com.nullcost.feature.settings.BillImportRepository
 import com.nullcost.feature.settings.CategoryTagRepository
 import com.nullcost.feature.settings.MigrationBackupRepository
 import com.nullcost.feature.settings.PrivacyLockController
@@ -85,6 +86,10 @@ class AppContainer(
             categoryDao = database.categoryDao(),
             tagDao = database.tagDao(),
         )
+    }
+
+    val billImportRepository: BillImportRepository by lazy {
+        BillImportRepository(database = database)
     }
 
     val safTreeUriStore: SafTreeUriStore by lazy {

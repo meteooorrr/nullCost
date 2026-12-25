@@ -43,6 +43,7 @@ import com.nullcost.feature.ledger.LedgerRepository
 import com.nullcost.feature.ledger.LedgerRoute
 import com.nullcost.feature.ledger.ReceiptOcrRecognizer
 import com.nullcost.feature.ledger.ReceiptScreenshotArchiver
+import com.nullcost.feature.settings.BillImportRepository
 import com.nullcost.feature.settings.CategoryTagRepository
 import com.nullcost.feature.settings.MigrationBackupRepository
 import com.nullcost.feature.settings.PrivacyLockController
@@ -96,6 +97,7 @@ class MainActivity : FragmentActivity() {
                                 savingsPlanRepository = container.savingsPlanRepository,
                                 loanRepository = container.loanRepository,
                                 categoryTagRepository = container.categoryTagRepository,
+                                billImportRepository = container.billImportRepository,
                                 migrationBackupRepository = container.migrationBackupRepository,
                                 privacyLockController = privacyLockController,
                             )
@@ -150,6 +152,7 @@ fun NullCostAppShell(
     savingsPlanRepository: SavingsPlanRepository? = null,
     loanRepository: LoanRepository? = null,
     categoryTagRepository: CategoryTagRepository? = null,
+    billImportRepository: BillImportRepository? = null,
     migrationBackupRepository: MigrationBackupRepository? = null,
     privacyLockController: PrivacyLockController? = null,
 ) {
@@ -215,6 +218,7 @@ fun NullCostAppShell(
             composable(SETTINGS_ROUTE) {
                 SettingsRoute(
                     repository = categoryTagRepository,
+                    billImportRepository = billImportRepository,
                     migrationBackupRepository = migrationBackupRepository,
                     privacyLockController = privacyLockController,
                 )
