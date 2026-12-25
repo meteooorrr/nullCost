@@ -5,11 +5,13 @@ import com.nullcost.core.database.DatabaseContract
 import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.NullCostDatabaseFactory
 import com.nullcost.core.storage.AndroidSafTreeGateway
+import com.nullcost.core.storage.SafArtifactExporter
 import com.nullcost.core.storage.SafStorageManager
 import com.nullcost.core.storage.SafTreeGateway
 import com.nullcost.core.storage.SafTreeUriStore
 import com.nullcost.core.storage.SharedPreferencesSafTreeUriStore
 import com.nullcost.core.storage.StorageDirectorySpec
+import com.nullcost.core.storage.YearlyCsvExporter
 import com.nullcost.feature.assets.AssetsRepository
 import com.nullcost.feature.assets.LoanRepository
 import com.nullcost.feature.assets.SavingsPlanRepository
@@ -75,5 +77,13 @@ class AppContainer(
             treeUriStore = safTreeUriStore,
             gateway = safTreeGateway,
         )
+    }
+
+    val yearlyCsvExporter: YearlyCsvExporter by lazy {
+        YearlyCsvExporter(storageManager = safStorageManager)
+    }
+
+    val safArtifactExporter: SafArtifactExporter by lazy {
+        SafArtifactExporter(storageManager = safStorageManager)
     }
 }

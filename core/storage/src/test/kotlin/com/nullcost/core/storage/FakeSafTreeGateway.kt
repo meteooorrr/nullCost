@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -40,6 +41,8 @@ internal class FakeSafTreeGateway : SafTreeGateway {
     var inspectDirectChildrenCount: Int = 0
     var findDirectoryCount: Int = 0
     var ensureDirectoryPathCount: Int = 0
+    var failOpenOutputStream: Boolean = false
+    var failWriteIoExceptionMessage: String? = null
 
     fun registerRoot(
         treeUriString: String,
@@ -105,9 +108,15 @@ internal class FakeSafTreeGateway : SafTreeGateway {
         treeUriString: String,
         directorySegments: List<String>,
         fileName: String,
-    ): String? {
+    ): String? = readFileBytes(treeUriString, directorySegments, fileName)?.decodeToString()
+
+    fun readFileBytes(
+        treeUriString: String,
+        directorySegments: List<String>,
+        fileName: String,
+    ): ByteArray? {
         val parent = resolveNode(treeUriString, directorySegments) ?: return null
-        return parent.children[fileName]?.content?.decodeToString()
+        return parent.children[fileName]?.content?.copyOf()
     }
 
     override fun buildOpenDocumentTreeIntent(initialTreeUri: Uri?): Intent =
@@ -208,7 +217,22 @@ internal class FakeSafTreeGateway : SafTreeGateway {
         nodesByUri[documentUriString]?.let { ByteArrayInputStream(it.content) }
 
     override fun openOutputStream(documentUriString: String): OutputStream? {
+        if (failOpenOutputStream) {
+            return null
+        }
         val node = nodesByUri[documentUriString] ?: return null
+        val ioFailure = failWriteIoExceptionMessage
+        if (ioFailure != null) {
+            return object : OutputStream() {
+                override fun write(b: Int) {
+                    throw IOException(ioFailure)
+                }
+
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    throw IOException(ioFailure)
+                }
+            }
+        }
         return object : ByteArrayOutputStream() {
             override fun close() {
                 super.close()

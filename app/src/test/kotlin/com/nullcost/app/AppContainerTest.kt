@@ -11,6 +11,7 @@ import com.nullcost.core.model.LedgerCalculator
 import com.nullcost.core.model.LoanDirection
 import com.nullcost.core.model.Money
 import com.nullcost.core.model.TransactionType
+import com.nullcost.core.storage.ChartExportPeriod
 import com.nullcost.core.storage.SafHealthStatus
 import com.nullcost.feature.assets.AccountCreateDraft
 import com.nullcost.feature.assets.BalanceCalibrationDraft
@@ -47,6 +48,15 @@ class AppContainerTest {
         assertTrue(initialHealth.guidance.requiresReauthorization)
         val treeIntent = container.safStorageManager.buildOpenDocumentTreeIntent()
         assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, treeIntent.action)
+        val csvExportResult = container.yearlyCsvExporter.exportTransactions(emptyList())
+        assertFalse(csvExportResult.succeeded)
+        assertEquals(SafHealthStatus.NOT_BOUND, csvExportResult.health.status)
+        val chartExportResult = container.safArtifactExporter.exportChartPng(
+            period = ChartExportPeriod.Monthly(year = 2026, month = 5),
+            pngBytes = byteArrayOf(),
+        )
+        assertFalse(chartExportResult.succeeded)
+        assertEquals(SafHealthStatus.NOT_BOUND, chartExportResult.health.status)
     }
 
     @Test
