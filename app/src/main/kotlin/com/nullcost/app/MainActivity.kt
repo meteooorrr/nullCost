@@ -1,7 +1,7 @@
 package com.nullcost.app
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
@@ -16,15 +16,20 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.fragment.app.FragmentActivity
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.nullcost.core.storage.SafArtifactExporter
+import com.nullcost.core.ui.LocalSuppressNextPrivacyRelock
 import com.nullcost.core.ui.NullCostTheme
 import com.nullcost.core.ui.ProvidePrivacyMask
 import com.nullcost.core.ui.rememberPrivacyMaskController
@@ -40,34 +45,84 @@ import com.nullcost.feature.ledger.ReceiptOcrRecognizer
 import com.nullcost.feature.ledger.ReceiptScreenshotArchiver
 import com.nullcost.feature.settings.CategoryTagRepository
 import com.nullcost.feature.settings.MigrationBackupRepository
+import com.nullcost.feature.settings.PrivacyLockController
+import com.nullcost.feature.settings.PrivacyLockOverlay
 import com.nullcost.feature.settings.SETTINGS_ROUTE
 import com.nullcost.feature.settings.SettingsRoute
 import com.nullcost.feature.stats.STATS_ROUTE
 import com.nullcost.feature.stats.StatsRepository
 import com.nullcost.feature.stats.StatsRoute
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private lateinit var privacyLockController: PrivacyLockController
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val container = (application as NullCostApplication).container
+        privacyLockController = container.privacyLockController
+        val initialLockState = privacyLockController.state.value
+        applyWindowSecurityFlag(initialLockState.flagSecureEnabled || initialLockState.isLocked)
+
         setContent {
             NullCostTheme {
+                // Hoist NavController and PrivacyMaskController above the lock gate so lock/unlock
+                // preserves the active tab/back-stack and eye-mask preference without composing any
+                // financial screens while locked.
+                val navController = rememberNavController()
                 val privacyController = rememberPrivacyMaskController()
-                ProvidePrivacyMask(controller = privacyController) {
-                    NullCostAppShell(
-                        ledgerRepository = container.ledgerRepository,
-                        receiptOcrRecognizer = container.receiptOcrRecognizer,
-                        receiptScreenshotArchiver = container.receiptScreenshotArchiver,
-                        statsRepository = container.statsRepository,
-                        safArtifactExporter = container.safArtifactExporter,
-                        assetsRepository = container.assetsRepository,
-                        savingsPlanRepository = container.savingsPlanRepository,
-                        loanRepository = container.loanRepository,
-                        categoryTagRepository = container.categoryTagRepository,
-                        migrationBackupRepository = container.migrationBackupRepository,
-                    )
+                val lockState by privacyLockController.state.collectAsState()
+                val shouldSecureWindow = lockState.flagSecureEnabled || lockState.isLocked
+                LaunchedEffect(shouldSecureWindow) {
+                    applyWindowSecurityFlag(shouldSecureWindow)
+                }
+
+                if (lockState.isLocked) {
+                    PrivacyLockOverlay(controller = privacyLockController)
+                } else {
+                    CompositionLocalProvider(
+                        LocalSuppressNextPrivacyRelock provides {
+                            privacyLockController.suppressNextRelock()
+                        },
+                    ) {
+                        ProvidePrivacyMask(controller = privacyController) {
+                            NullCostAppShell(
+                                navController = navController,
+                                ledgerRepository = container.ledgerRepository,
+                                receiptOcrRecognizer = container.receiptOcrRecognizer,
+                                receiptScreenshotArchiver = container.receiptScreenshotArchiver,
+                                statsRepository = container.statsRepository,
+                                safArtifactExporter = container.safArtifactExporter,
+                                assetsRepository = container.assetsRepository,
+                                savingsPlanRepository = container.savingsPlanRepository,
+                                loanRepository = container.loanRepository,
+                                categoryTagRepository = container.categoryTagRepository,
+                                migrationBackupRepository = container.migrationBackupRepository,
+                                privacyLockController = privacyLockController,
+                            )
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        privacyLockController.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            privacyLockController.onAppBackgrounded()
+        }
+    }
+
+    private fun applyWindowSecurityFlag(secure: Boolean) {
+        if (secure) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 }
@@ -85,6 +140,7 @@ private enum class TopDestination(
 
 @Composable
 fun NullCostAppShell(
+    navController: NavHostController = rememberNavController(),
     ledgerRepository: LedgerRepository? = null,
     receiptOcrRecognizer: ReceiptOcrRecognizer? = null,
     receiptScreenshotArchiver: ReceiptScreenshotArchiver? = null,
@@ -95,8 +151,8 @@ fun NullCostAppShell(
     loanRepository: LoanRepository? = null,
     categoryTagRepository: CategoryTagRepository? = null,
     migrationBackupRepository: MigrationBackupRepository? = null,
+    privacyLockController: PrivacyLockController? = null,
 ) {
-    val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
@@ -134,11 +190,13 @@ fun NullCostAppShell(
                 .consumeWindowInsets(innerPadding),
         ) {
             composable(LEDGER_ROUTE) {
+                val suppressNextRelock = LocalSuppressNextPrivacyRelock.current
                 LedgerRoute(
                     repository = ledgerRepository,
                     receiptOcrRecognizer = receiptOcrRecognizer,
                     safArtifactExporter = safArtifactExporter,
                     receiptArchiver = receiptScreenshotArchiver,
+                    onBeforeLaunchPhotoPicker = suppressNextRelock,
                 )
             }
             composable(STATS_ROUTE) {
@@ -158,6 +216,7 @@ fun NullCostAppShell(
                 SettingsRoute(
                     repository = categoryTagRepository,
                     migrationBackupRepository = migrationBackupRepository,
+                    privacyLockController = privacyLockController,
                 )
             }
         }

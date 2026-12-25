@@ -1,7 +1,10 @@
 package com.nullcost.core.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -102,5 +105,39 @@ class PrivacyAndMoneyUiTest {
         composeRule.onNodeWithTag("expense_amount").assertTextEquals("-¥35.50")
         composeRule.onNodeWithTag("income_amount").assertTextEquals("+¥8,000.00")
         composeRule.onNodeWithContentDescription("隐藏金额").assertContentDescriptionEquals("隐藏金额")
+    }
+
+    @Test
+    fun localSuppressNextPrivacyRelockProvidesDefaultNoOpAndCustomHook() {
+        var suppressCalls = 0
+        composeRule.setContent {
+            NullCostTheme {
+                val defaultSuppress = LocalSuppressNextPrivacyRelock.current
+                Column {
+                    Button(
+                        onClick = { defaultSuppress() },
+                        modifier = Modifier.testTag("default_suppress"),
+                    ) {
+                        Text(text = "default")
+                    }
+                    CompositionLocalProvider(
+                        LocalSuppressNextPrivacyRelock provides { suppressCalls += 1 },
+                    ) {
+                        val providedSuppress = LocalSuppressNextPrivacyRelock.current
+                        Button(
+                            onClick = { providedSuppress() },
+                            modifier = Modifier.testTag("provided_suppress"),
+                        ) {
+                            Text(text = "provided")
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("default_suppress").performClick()
+        assertEquals(0, suppressCalls)
+        composeRule.onNodeWithTag("provided_suppress").performClick()
+        assertEquals(1, suppressCalls)
     }
 }

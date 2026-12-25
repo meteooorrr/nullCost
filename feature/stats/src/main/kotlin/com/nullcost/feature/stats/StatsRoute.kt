@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nullcost.core.storage.SafArtifactExporter
 import com.nullcost.core.ui.LocalHideAmounts
+import com.nullcost.core.ui.LocalSuppressNextPrivacyRelock
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -107,6 +108,7 @@ private fun StatsRouteDialogs(
     onSystemSavePng: StatsReportSystemSaveSink?,
 ) {
     val context = LocalContext.current
+    val suppressNextPrivacyRelock = LocalSuppressNextPrivacyRelock.current
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(StatsReportExportSpec.PNG_MIME_TYPE),
     ) { uri ->
@@ -157,6 +159,7 @@ private fun StatsRouteDialogs(
                     viewModel.onExportAction(
                         StatsExportAction.BeginSystemSavePicker { spec ->
                             try {
+                                suppressNextPrivacyRelock()
                                 createDocumentLauncher.launch(spec.fileName)
                             } catch (_: ActivityNotFoundException) {
                                 viewModel.onExportAction(

@@ -59,6 +59,7 @@ import com.nullcost.core.storage.SafDirectoryHealth
 import com.nullcost.core.storage.SafHealthStatus
 import com.nullcost.core.storage.StorageDirectorySpec
 import com.nullcost.core.storage.StorageSubdirectory
+import com.nullcost.core.ui.LocalSuppressNextPrivacyRelock
 import com.nullcost.core.ui.NullCostTheme
 import com.nullcost.core.ui.components.ConfirmActionDialog
 import java.time.Instant
@@ -94,6 +95,7 @@ private fun rememberDataBackupLaunchers(
     viewModel: DataBackupViewModel,
 ): DataBackupLaunchers {
     val context = LocalContext.current
+    val suppressNextPrivacyRelock = LocalSuppressNextPrivacyRelock.current
 
     val treeLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -125,6 +127,7 @@ private fun rememberDataBackupLaunchers(
     return DataBackupLaunchers(
         launchTreePicker = {
             try {
+                suppressNextPrivacyRelock()
                 treeLauncher.launch(viewModel.buildOpenDocumentTreeIntent())
             } catch (_: ActivityNotFoundException) {
                 viewModel.reportError(MISSING_PICKER_ERROR)
@@ -132,6 +135,7 @@ private fun rememberDataBackupLaunchers(
         },
         launchCreateDocument = { suggestedName ->
             try {
+                suppressNextPrivacyRelock()
                 createDocumentLauncher.launch(suggestedName)
             } catch (_: ActivityNotFoundException) {
                 viewModel.clearPendingManualBackupSave()
@@ -140,6 +144,7 @@ private fun rememberDataBackupLaunchers(
         },
         launchOpenBackup = {
             try {
+                suppressNextPrivacyRelock()
                 openBackupLauncher.launch(arrayOf(MigrationBackupContract.MIME_TYPE_ZIP, "*/*"))
             } catch (_: ActivityNotFoundException) {
                 viewModel.reportError(MISSING_PICKER_ERROR)

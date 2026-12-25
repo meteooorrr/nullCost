@@ -23,6 +23,9 @@ import com.nullcost.feature.ledger.ReceiptScreenshotArchiver
 import com.nullcost.feature.ledger.SafReceiptScreenshotArchiver
 import com.nullcost.feature.settings.CategoryTagRepository
 import com.nullcost.feature.settings.MigrationBackupRepository
+import com.nullcost.feature.settings.PrivacyLockController
+import com.nullcost.feature.settings.PrivacyLockStore
+import com.nullcost.feature.settings.SharedPreferencesPrivacyLockStore
 import com.nullcost.feature.stats.StatsRepository
 import java.io.File
 
@@ -33,6 +36,7 @@ import java.io.File
 class AppContainer(
     private val appContext: Context,
     private val databaseOverride: NullCostDatabase? = null,
+    private val privacyLockStoreOverride: PrivacyLockStore? = null,
 ) {
     val databaseName: String = DatabaseContract.DATABASE_NAME
     val storageSubdirectories: List<String> = StorageDirectorySpec.REQUIRED_SUBDIRECTORIES
@@ -118,5 +122,13 @@ class AppContainer(
             safStorageManager = safStorageManager,
             internalSnapshotDirProvider = { File(appContext.filesDir, "pre_restore_snapshots") },
         )
+    }
+
+    val privacyLockStore: PrivacyLockStore by lazy {
+        privacyLockStoreOverride ?: SharedPreferencesPrivacyLockStore(context = appContext)
+    }
+
+    val privacyLockController: PrivacyLockController by lazy {
+        PrivacyLockController(store = privacyLockStore)
     }
 }

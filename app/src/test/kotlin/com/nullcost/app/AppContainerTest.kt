@@ -3,6 +3,7 @@ package com.nullcost.app
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import android.view.WindowManager
 import androidx.test.core.app.ApplicationProvider
 import com.nullcost.core.database.NullCostDatabaseFactory
 import com.nullcost.core.model.AccountType
@@ -23,6 +24,7 @@ import com.nullcost.feature.ledger.LedgerHomeViewModel
 import com.nullcost.feature.ledger.QuickTransactionDraft
 import com.nullcost.feature.ledger.RefundDraft
 import com.nullcost.feature.settings.MigrationBackupInspectResult
+import com.nullcost.feature.settings.PrivacyLockController
 import com.nullcost.feature.stats.StatsPeriodEngine
 import java.time.LocalDate
 import java.time.ZoneId
@@ -33,6 +35,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
@@ -60,6 +63,45 @@ class AppContainerTest {
         assertEquals(SafHealthStatus.NOT_BOUND, chartExportResult.health.status)
         assertTrue(container.receiptOcrRecognizer is com.nullcost.feature.ledger.MlKitChineseReceiptOcrRecognizer)
         assertFalse(runBlocking { container.receiptScreenshotArchiver.isAvailable() })
+
+        val lockController = container.privacyLockController
+        assertFalse(lockController.state.value.isLockEnabled)
+        assertFalse(lockController.state.value.isLocked)
+        runBlocking {
+            assertTrue(lockController.enableLock("135790", "135790").succeeded)
+        }
+        assertTrue(lockController.setFlagSecureEnabled(true).succeeded)
+        val coldRestartLock = PrivacyLockController(store = container.privacyLockStore)
+        assertTrue(coldRestartLock.state.value.isLockEnabled)
+        assertTrue(coldRestartLock.state.value.isLocked)
+        assertTrue(coldRestartLock.state.value.flagSecureEnabled)
+        runBlocking {
+            assertTrue(coldRestartLock.unlockWithPin("135790").succeeded)
+            assertFalse(coldRestartLock.state.value.isLocked)
+            assertTrue(coldRestartLock.disableLock("135790").succeeded)
+        }
+    }
+
+    @Test
+    fun mainActivityLaunchesWithAppCompatThemeAndSyncsFlagSecure() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val lockController = (activity.application as NullCostApplication).container.privacyLockController
+            lockController.setFlagSecureEnabled(false)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
+
+            lockController.setFlagSecureEnabled(true)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE,
+            )
+            lockController.setFlagSecureEnabled(false)
+        } finally {
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test

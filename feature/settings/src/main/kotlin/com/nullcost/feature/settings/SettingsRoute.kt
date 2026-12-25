@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +52,7 @@ const val SETTINGS_HUB_TAG: String = "settings_hub_screen"
 const val SETTINGS_ENTRY_CATEGORIES_TAG: String = "settings_entry_categories"
 const val SETTINGS_ENTRY_TAGS_TAG: String = "settings_entry_tags"
 const val SETTINGS_ENTRY_BACKUP_TAG: String = "settings_entry_backup"
+const val SETTINGS_ENTRY_PRIVACY_LOCK_TAG: String = "settings_entry_privacy_lock"
 const val SETTINGS_BACK_BUTTON_TAG: String = "settings_back_button"
 
 private enum class SettingsSection {
@@ -56,6 +60,7 @@ private enum class SettingsSection {
     CATEGORIES,
     TAGS,
     DATA_BACKUP,
+    PRIVACY_LOCK,
 }
 
 @Composable
@@ -63,6 +68,8 @@ fun SettingsRoute(
     modifier: Modifier = Modifier,
     repository: CategoryTagRepository? = null,
     migrationBackupRepository: MigrationBackupRepository? = null,
+    privacyLockController: PrivacyLockController? = null,
+    biometricGateway: BiometricAuthGateway? = null,
 ) {
     if (repository == null) {
         SettingsFallbackHub(modifier = modifier)
@@ -94,6 +101,8 @@ fun SettingsRoute(
         snackbarHostState = snackbarHostState,
         viewModel = viewModel,
         migrationBackupRepository = migrationBackupRepository,
+        privacyLockController = privacyLockController,
+        biometricGateway = biometricGateway,
         onNavigateSection = { currentSection = it },
         modifier = modifier,
     )
@@ -111,16 +120,22 @@ private fun SettingsSectionContent(
     snackbarHostState: SnackbarHostState,
     viewModel: CategoryTagManagementViewModel,
     migrationBackupRepository: MigrationBackupRepository?,
+    privacyLockController: PrivacyLockController?,
+    biometricGateway: BiometricAuthGateway?,
     onNavigateSection: (SettingsSection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val privacyLockState = privacyLockController?.state?.collectAsState()?.value
+
     when (currentSection) {
         SettingsSection.HUB -> SettingsHubScreen(
             uiState = uiState,
+            privacyLockState = privacyLockState,
             snackbarHostState = snackbarHostState,
             onOpenCategories = { onNavigateSection(SettingsSection.CATEGORIES) },
             onOpenTags = { onNavigateSection(SettingsSection.TAGS) },
             onOpenDataBackup = { onNavigateSection(SettingsSection.DATA_BACKUP) },
+            onOpenPrivacyLock = { onNavigateSection(SettingsSection.PRIVACY_LOCK) },
             modifier = modifier,
         )
 
@@ -158,6 +173,22 @@ private fun SettingsSectionContent(
                 )
             } else {
                 DataBackupUnavailableScreen(
+                    onBack = { onNavigateSection(SettingsSection.HUB) },
+                    modifier = modifier,
+                )
+            }
+        }
+
+        SettingsSection.PRIVACY_LOCK -> {
+            if (privacyLockController != null) {
+                PrivacyLockSettingsRoute(
+                    controller = privacyLockController,
+                    biometricGateway = biometricGateway ?: remember { BiometricAuthBridge() },
+                    onBack = { onNavigateSection(SettingsSection.HUB) },
+                    modifier = modifier,
+                )
+            } else {
+                PrivacyLockUnavailableScreen(
                     onBack = { onNavigateSection(SettingsSection.HUB) },
                     modifier = modifier,
                 )
@@ -217,10 +248,12 @@ private fun SettingsManagementDialogs(
 @Composable
 private fun SettingsHubScreen(
     uiState: CategoryTagUiState,
+    privacyLockState: PrivacyLockState?,
     snackbarHostState: SnackbarHostState,
     onOpenCategories: () -> Unit,
     onOpenTags: () -> Unit,
     onOpenDataBackup: () -> Unit,
+    onOpenPrivacyLock: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = NullCostTheme.spacing
@@ -243,6 +276,7 @@ private fun SettingsHubScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = spacing.lg, vertical = spacing.md),
             verticalArrangement = Arrangement.spacedBy(spacing.lg),
         ) {
@@ -280,9 +314,55 @@ private fun SettingsHubScreen(
                 }
             }
 
+            SettingsPrivacySecuritySection(
+                privacyLockState = privacyLockState,
+                onOpenPrivacyLock = onOpenPrivacyLock,
+            )
+
             SettingsDataMigrationSection(onOpenDataBackup = onOpenDataBackup)
 
             OfflinePrivacyBanner()
+        }
+    }
+}
+
+@Composable
+private fun SettingsPrivacySecuritySection(
+    privacyLockState: PrivacyLockState?,
+    onOpenPrivacyLock: () -> Unit,
+) {
+    val spacing = NullCostTheme.spacing
+    val lockStatusText = when {
+        privacyLockState?.isLockEnabled == true && privacyLockState.flagSecureEnabled ->
+            "已开启 · PIN / 生物识别 · 防截屏已开启"
+
+        privacyLockState?.isLockEnabled == true ->
+            "已开启 · 本地生物识别 / PIN 码保护"
+
+        privacyLockState?.flagSecureEnabled == true ->
+            "未开启 · 防截屏与缩略图隐藏已开启"
+
+        else -> "未开启 · 本地指纹/面部与 PIN 码保护"
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+        Text(
+            text = "安全与隐私",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
+        ) {
+            SettingsEntryRow(
+                icon = Icons.Outlined.Lock,
+                title = "隐私锁与防截屏",
+                subtitle = lockStatusText,
+                onClick = onOpenPrivacyLock,
+                modifier = Modifier.testTag(SETTINGS_ENTRY_PRIVACY_LOCK_TAG),
+            )
         }
     }
 }
