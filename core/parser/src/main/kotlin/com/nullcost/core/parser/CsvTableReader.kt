@@ -60,6 +60,39 @@ object CsvTableReader {
         }
     }
 
+    /**
+     * Reads raw CSV bytes while auto-detecting UTF-8 BOM / strict UTF-8 / GB18030 via [BillCharsetDetector]
+     * (or using [explicitCharset] when supplied), enforcing [CsvLimits.maxBytes] prior to decoding.
+     */
+    fun readAutoDetect(
+        bytes: ByteArray,
+        explicitCharset: Charset? = null,
+        limits: CsvLimits = CsvLimits(),
+    ): BillTableReadOutcome {
+        if (bytes.isEmpty()) {
+            return BillTableReadOutcome.Failure(
+                reason = BillReadFailureReason.EMPTY_INPUT,
+                message = "CSV input is empty",
+            )
+        }
+        if (bytes.size > limits.maxBytes) {
+            return BillTableReadOutcome.Failure(
+                reason = BillReadFailureReason.SECURITY_LIMIT_EXCEEDED,
+                message = "CSV size ${bytes.size} exceeds limit ${limits.maxBytes}",
+            )
+        }
+        val decoded = BillCharsetDetector.decode(bytes, explicitCharset)
+        val normalized = stripBom(decoded.text)
+        return if (normalized.isEmpty()) {
+            BillTableReadOutcome.Failure(
+                reason = BillReadFailureReason.EMPTY_INPUT,
+                message = "CSV input is empty",
+            )
+        } else {
+            parseCsvText(normalized, limits, detectedCharset = decoded.charsetName)
+        }
+    }
+
     fun read(
         text: String,
         limits: CsvLimits = CsvLimits(),
@@ -116,14 +149,19 @@ object CsvTableReader {
     private fun stripBom(text: String): String =
         if (text.startsWith(UTF8_BOM)) text.substring(1) else text
 
-    private fun parseCsvText(text: String, limits: CsvLimits): BillTableReadOutcome {
-        val state = CsvParserState(text = text, limits = limits)
+    private fun parseCsvText(
+        text: String,
+        limits: CsvLimits,
+        detectedCharset: String? = null,
+    ): BillTableReadOutcome {
+        val state = CsvParserState(text = text, limits = limits, detectedCharset = detectedCharset)
         return state.parseAll()
     }
 
     private class CsvParserState(
         private val text: String,
         private val limits: CsvLimits,
+        private val detectedCharset: String?,
     ) {
         private val rows = mutableListOf<BillTableRow>()
         private var pos: Int = 0
@@ -141,7 +179,11 @@ object CsvTableReader {
                 if (rowOutcome != null) return rowOutcome
             }
             return BillTableReadOutcome.Success(
-                BillTableReadResult(format = BillImportFormat.CSV, rows = rows),
+                BillTableReadResult(
+                    format = BillImportFormat.CSV,
+                    rows = rows,
+                    detectedCharset = detectedCharset,
+                ),
             )
         }
 

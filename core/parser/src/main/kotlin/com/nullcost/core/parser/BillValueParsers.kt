@@ -135,7 +135,7 @@ object BillValueParsers {
     }
 
     internal fun cleanCellText(raw: String): String =
-        raw.trim { it.isWhitespace() || it == '\uFEFF' }
+        raw.trim { it.isWhitespace() || it == '\uFEFF' || it == '\u00A0' }
 
     private data class NormalizedAmountToken(
         val negative: Boolean,

@@ -24,12 +24,14 @@ data class BillTableRow(
  * Tabular rows read from a CSV or XLSX document.
  *
  * @property usesDate1904 true when an XLSX workbook uses Excel's legacy 1904 date system.
+ * @property detectedCharset canonical charset name when auto-detected or explicitly decoded from CSV bytes.
  */
 data class BillTableReadResult(
     val format: BillImportFormat,
     val rows: List<BillTableRow>,
     val sheetName: String? = null,
     val usesDate1904: Boolean = false,
+    val detectedCharset: String? = null,
 )
 
 /**
