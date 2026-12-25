@@ -190,6 +190,35 @@ data class StatsPeriodSnapshot(
 )
 
 /**
+ * Atomic single-transaction bundle of period snapshot, comparison baselines, and date bounds.
+ */
+data class StatsObservedPeriodBundle(
+    val snapshot: StatsPeriodSnapshot,
+    val comparisonSnapshot: StatsPeriodComparisonSnapshot,
+    val activeDateBounds: StatsActiveDateBounds,
+)
+
+/**
+ * User actions targeting the category pie chart, ranking list, and drill-down detail dialog.
+ */
+sealed interface StatsCategoryAction {
+    data class SelectDirection(val direction: StatsCategoryDirection) : StatsCategoryAction
+    data class OpenDetail(val item: StatsCategoryRankItem) : StatsCategoryAction
+    data object DismissDetail : StatsCategoryAction
+}
+
+/**
+ * User actions targeting the monthly daily heatmap / bar distribution card.
+ */
+sealed interface StatsDailyDistributionAction {
+    data class SelectViewMode(val viewMode: StatsDailyDistributionViewMode) : StatsDailyDistributionAction
+    data class SelectMetric(val metric: StatsDailyDistributionMetric) : StatsDailyDistributionAction
+    data class SelectDayIndex(val index: Int) : StatsDailyDistributionAction
+    data class StepDay(val delta: Int) : StatsDailyDistributionAction
+    data object ClearDaySelection : StatsDailyDistributionAction
+}
+
+/**
  * Immutable UI state rendered by [StatsScreen].
  */
 data class StatsUiState(
@@ -204,6 +233,13 @@ data class StatsUiState(
     val seriesMode: StatsTrendSeriesMode = StatsTrendSeriesMode.BOTH,
     val trendChart: StatsTrendChartData = StatsTrendChartData.EMPTY,
     val selectedBucketKey: String? = null,
+    val categoryDirection: StatsCategoryDirection = StatsCategoryDirection.EXPENSE,
+    val categoryBreakdown: StatsCategoryBreakdown = StatsCategoryBreakdown.EMPTY_EXPENSE,
+    val categoryDetail: StatsCategoryDetailState? = null,
+    val dailyDistributionViewMode: StatsDailyDistributionViewMode = StatsDailyDistributionViewMode.HEATMAP,
+    val dailyDistributionMetric: StatsDailyDistributionMetric = StatsDailyDistributionMetric.EXPENSE,
+    val monthlyDailyDistribution: StatsMonthlyDailyDistribution? = null,
+    val selectedDistributionDayKey: String? = null,
     val activeDateBounds: StatsActiveDateBounds = StatsActiveDateBounds(),
     val selectableYears: List<Int> = listOf(today.year),
     val canStepPrevious: Boolean = true,
@@ -224,6 +260,16 @@ data class StatsUiState(
     val selectedBucketIndex: Int?
         get() = selectedBucketKey?.let { key ->
             buckets.indexOfFirst { it.key == key }.takeIf { it >= 0 }
+        }
+
+    val selectedDistributionCell: StatsDailyHeatmapCell?
+        get() = selectedDistributionDayKey?.let { key ->
+            monthlyDailyDistribution?.cells?.firstOrNull { it.bucketKey == key }
+        }
+
+    val selectedDistributionDayIndex: Int?
+        get() = selectedDistributionDayKey?.let { key ->
+            monthlyDailyDistribution?.cells?.indexOfFirst { it.bucketKey == key }?.takeIf { it >= 0 }
         }
 
     val previousPeriod: StatsPeriod?

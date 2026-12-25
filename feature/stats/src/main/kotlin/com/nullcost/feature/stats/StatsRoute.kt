@@ -49,6 +49,8 @@ fun StatsRoute(
         onSelectBucketAt = viewModel::selectBucketAt,
         onStepSelectedBucket = viewModel::stepSelectedBucket,
         onClearSelectedBucket = viewModel::clearSelectedBucket,
+        onCategoryAction = viewModel::onCategoryAction,
+        onDailyDistributionAction = viewModel::onDailyDistributionAction,
         modifier = modifier,
     )
 

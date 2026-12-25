@@ -10,12 +10,14 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 
 /**
  * Pure-Kotlin DI ViewModel driving multi-period (WEEK / MONTH / YEAR) statistics, arbitrary
- * historical browsing, period-over-period / year-over-year comparisons, and interactive
- * income/expense trend charts.
+ * historical browsing, period-over-period / year-over-year comparisons, interactive income/expense
+ * trend charts, category share pie/ranking + drill-down details, and monthly daily heatmap/bar
+ * distribution.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class StatsViewModel(
@@ -32,38 +34,105 @@ class StatsViewModel(
     private val chartTypeFlow = MutableStateFlow(StatsTrendChartType.LINE)
     private val seriesModeFlow = MutableStateFlow(StatsTrendSeriesMode.BOTH)
     private val selectedBucketKeyFlow = MutableStateFlow<String?>(null)
+    private val categoryDirectionFlow = MutableStateFlow(StatsCategoryDirection.EXPENSE)
+    private val categoryDetailSelectionFlow = MutableStateFlow<StatsCategoryDetailSelection?>(null)
+    private val dailyDistributionViewModeFlow = MutableStateFlow(StatsDailyDistributionViewMode.HEATMAP)
+    private val dailyDistributionMetricFlow = MutableStateFlow(StatsDailyDistributionMetric.EXPENSE)
+    private val selectedDistributionDayKeyFlow = MutableStateFlow<String?>(null)
 
-    private data class ObservedPeriodData(
-        val snapshot: StatsPeriodSnapshot,
-        val comparisonSnapshot: StatsPeriodComparisonSnapshot,
-        val activeDateBounds: StatsActiveDateBounds,
+    private data class TrendChartControls(
+        val chartType: StatsTrendChartType,
+        val seriesMode: StatsTrendSeriesMode,
+        val selectedBucketKey: String?,
     )
 
-    private val periodDataFlow = selectedPeriodFlow.flatMapLatest { period ->
+    private data class DailyDistributionControls(
+        val viewMode: StatsDailyDistributionViewMode,
+        val metric: StatsDailyDistributionMetric,
+        val selectedDayKey: String?,
+    )
+
+    private data class SynchronizedPeriodState(
+        val bundle: StatsObservedPeriodBundle,
+        val categoryBreakdown: StatsCategoryBreakdown,
+    )
+
+    private val synchronizedPeriodFlow = selectedPeriodFlow.flatMapLatest { period ->
         combine(
-            repository.observePeriodSnapshot(period),
-            repository.observePeriodComparison(period),
-        ) { snapshot, comparisonSnapshot ->
-            ObservedPeriodData(
-                snapshot = snapshot,
-                comparisonSnapshot = comparisonSnapshot,
-                activeDateBounds = repository.getActiveDateBounds(),
+            repository.observePeriodBundle(period),
+            categoryDirectionFlow.flatMapLatest { direction ->
+                repository.observeCategoryBreakdown(period = period, direction = direction)
+            },
+        ) { bundle, categoryBreakdown ->
+            SynchronizedPeriodState(
+                bundle = bundle,
+                categoryBreakdown = categoryBreakdown,
             )
         }
     }
 
-    val uiState: StateFlow<StatsUiState> = combine(
-        periodDataFlow,
+    private val categoryDetailFlow = combine(
+        selectedPeriodFlow,
+        categoryDetailSelectionFlow,
+    ) { period, selection -> period to selection }.flatMapLatest { (period, selection) ->
+        if (selection == null) {
+            flowOf(null)
+        } else {
+            repository.observeCategoryDetail(period = period, selection = selection)
+        }
+    }
+
+    private val trendChartControlsFlow = combine(
         chartTypeFlow,
         seriesModeFlow,
         selectedBucketKeyFlow,
-    ) { observed, chartType, seriesMode, selectedBucketKey ->
+    ) { chartType, seriesMode, selectedBucketKey ->
+        TrendChartControls(
+            chartType = chartType,
+            seriesMode = seriesMode,
+            selectedBucketKey = selectedBucketKey,
+        )
+    }
+
+    private val dailyDistributionControlsFlow = combine(
+        dailyDistributionViewModeFlow,
+        dailyDistributionMetricFlow,
+        selectedDistributionDayKeyFlow,
+    ) { viewMode, metric, selectedDayKey ->
+        DailyDistributionControls(
+            viewMode = viewMode,
+            metric = metric,
+            selectedDayKey = selectedDayKey,
+        )
+    }
+
+    val uiState: StateFlow<StatsUiState> = combine(
+        synchronizedPeriodFlow,
+        categoryDetailFlow,
+        trendChartControlsFlow,
+        dailyDistributionControlsFlow,
+    ) { synchronized, categoryDetail, chartControls, distControls ->
+        val observed = synchronized.bundle
+        val categoryBreakdown = synchronized.categoryBreakdown
         val today = todayProvider()
         val snapshot = observed.snapshot
         val bounds = observed.activeDateBounds
         val period = snapshot.period
-        val resolvedBucketKey = selectedBucketKey?.takeIf { key ->
+        val resolvedBucketKey = chartControls.selectedBucketKey?.takeIf { key ->
             snapshot.buckets.any { it.key == key }
+        }
+        val monthlyDistribution = if (period.granularity == StatsGranularity.MONTH) {
+            StatsMonthlyDailyDistributionCalculator.build(
+                period = period,
+                buckets = snapshot.buckets,
+                metric = distControls.metric,
+                today = today,
+            )
+        } else {
+            null
+        }
+        val resolvedDistDayKey = distControls.selectedDayKey?.takeIf { key ->
+            monthlyDistribution?.cells?.any { it.bucketKey == key } == true
         }
         StatsUiState(
             isLoading = false,
@@ -77,14 +146,21 @@ class StatsViewModel(
                 currentSummary = snapshot.summary,
                 comparisonSnapshot = observed.comparisonSnapshot,
             ),
-            chartType = chartType,
-            seriesMode = seriesMode,
+            chartType = chartControls.chartType,
+            seriesMode = chartControls.seriesMode,
             trendChart = StatsTrendChartCalculator.buildChartData(
                 period = period,
                 buckets = snapshot.buckets,
-                seriesMode = seriesMode,
+                seriesMode = chartControls.seriesMode,
             ),
             selectedBucketKey = resolvedBucketKey,
+            categoryDirection = categoryBreakdown.direction,
+            categoryBreakdown = categoryBreakdown,
+            categoryDetail = categoryDetail,
+            dailyDistributionViewMode = distControls.viewMode,
+            dailyDistributionMetric = distControls.metric,
+            monthlyDailyDistribution = monthlyDistribution,
+            selectedDistributionDayKey = resolvedDistDayKey,
             activeDateBounds = bounds,
             selectableYears = StatsPeriodEngine.selectableYears(
                 bounds = bounds,
@@ -202,11 +278,66 @@ class StatsViewModel(
         selectedBucketKeyFlow.value = null
     }
 
+    fun onCategoryAction(action: StatsCategoryAction) {
+        when (action) {
+            is StatsCategoryAction.SelectDirection -> {
+                if (categoryDirectionFlow.value != action.direction) {
+                    categoryDetailSelectionFlow.value = null
+                    categoryDirectionFlow.value = action.direction
+                }
+            }
+
+            is StatsCategoryAction.OpenDetail -> {
+                categoryDetailSelectionFlow.value = action.item.toDetailSelection(
+                    direction = categoryDirectionFlow.value,
+                )
+            }
+
+            StatsCategoryAction.DismissDetail -> {
+                categoryDetailSelectionFlow.value = null
+            }
+        }
+    }
+
+    fun onDailyDistributionAction(action: StatsDailyDistributionAction) {
+        when (action) {
+            is StatsDailyDistributionAction.SelectViewMode -> {
+                dailyDistributionViewModeFlow.value = action.viewMode
+            }
+
+            is StatsDailyDistributionAction.SelectMetric -> {
+                dailyDistributionMetricFlow.value = action.metric
+            }
+
+            is StatsDailyDistributionAction.SelectDayIndex -> {
+                val cell = uiState.value.monthlyDailyDistribution?.cells?.getOrNull(action.index)
+                if (cell != null) {
+                    selectedDistributionDayKeyFlow.value = cell.bucketKey
+                }
+            }
+
+            is StatsDailyDistributionAction.StepDay -> {
+                val cells = uiState.value.monthlyDailyDistribution?.cells.orEmpty()
+                if (cells.isNotEmpty()) {
+                    val currentIdx = uiState.value.selectedDistributionDayIndex ?: 0
+                    val nextIdx = (currentIdx + action.delta).coerceIn(0, cells.lastIndex)
+                    selectedDistributionDayKeyFlow.value = cells[nextIdx].bucketKey
+                }
+            }
+
+            StatsDailyDistributionAction.ClearDaySelection -> {
+                selectedDistributionDayKeyFlow.value = null
+            }
+        }
+    }
+
     private fun updateSelectedPeriod(transform: (StatsPeriod) -> StatsPeriod) {
         val current = selectedPeriodFlow.value
         val updated = transform(current)
         if (updated != current) {
             selectedBucketKeyFlow.value = null
+            selectedDistributionDayKeyFlow.value = null
+            categoryDetailSelectionFlow.value = null
             selectedPeriodFlow.value = updated
         }
     }

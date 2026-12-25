@@ -92,6 +92,8 @@ fun StatsScreen(
     onSelectBucketAt: (Int) -> Unit = {},
     onStepSelectedBucket: (Int) -> Unit = {},
     onClearSelectedBucket: () -> Unit = {},
+    onCategoryAction: (StatsCategoryAction) -> Unit = {},
+    onDailyDistributionAction: (StatsDailyDistributionAction) -> Unit = {},
 ) {
     var showEmptyBuckets by rememberSaveable { mutableStateOf(false) }
 
@@ -127,11 +129,20 @@ fun StatsScreen(
                 onSelectBucketAt = onSelectBucketAt,
                 onStepSelectedBucket = onStepSelectedBucket,
                 onClearSelectedBucket = onClearSelectedBucket,
+                onCategoryAction = onCategoryAction,
+                onDailyDistributionAction = onDailyDistributionAction,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
             )
         }
+    }
+
+    uiState.categoryDetail?.let { detail ->
+        StatsCategoryDetailDialog(
+            detail = detail,
+            onDismiss = { onCategoryAction(StatsCategoryAction.DismissDetail) },
+        )
     }
 }
 
@@ -150,6 +161,8 @@ private fun StatsContentList(
     onSelectBucketAt: (Int) -> Unit,
     onStepSelectedBucket: (Int) -> Unit,
     onClearSelectedBucket: () -> Unit,
+    onCategoryAction: (StatsCategoryAction) -> Unit,
+    onDailyDistributionAction: (StatsDailyDistributionAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = NullCostTheme.spacing
@@ -203,6 +216,24 @@ private fun StatsContentList(
                 onStepSelectedBucket = onStepSelectedBucket,
                 onClearSelectedBucket = onClearSelectedBucket,
             )
+        }
+        item(key = "category_breakdown_card") {
+            StatsCategoryBreakdownCard(
+                breakdown = uiState.categoryBreakdown,
+                onSelectDirection = { onCategoryAction(StatsCategoryAction.SelectDirection(it)) },
+                onSelectCategory = { onCategoryAction(StatsCategoryAction.OpenDetail(it)) },
+            )
+        }
+        uiState.monthlyDailyDistribution?.let { distribution ->
+            item(key = "monthly_daily_distribution_card") {
+                StatsMonthlyDailyDistributionCard(
+                    distribution = distribution,
+                    viewMode = uiState.dailyDistributionViewMode,
+                    selectedCell = uiState.selectedDistributionCell,
+                    selectedDayIndex = uiState.selectedDistributionDayIndex,
+                    onAction = onDailyDistributionAction,
+                )
+            }
         }
         statsBreakdownSection(
             uiState = uiState,

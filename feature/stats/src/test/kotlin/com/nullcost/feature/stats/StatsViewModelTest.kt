@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.NullCostDatabaseFactory
+import com.nullcost.core.database.entity.CategoryEntity
 import com.nullcost.core.database.entity.TransactionEntity
+import com.nullcost.core.model.CategoryType
 import com.nullcost.core.model.Money
 import com.nullcost.core.model.TransactionType
 import java.time.LocalDate
@@ -267,6 +269,72 @@ class StatsViewModelTest {
         assertEquals("-¥150.00", afterYoyBaseline.comparison.yearOverYear?.expense?.formattedDeltaText)
     }
 
+    @Test
+    fun categoryDirectionDrillDownAndMonthlyDailyDistributionReactAndClearOnNavigation() = runBlocking {
+        val foodCatId = database.categoryDao().insert(
+            CategoryEntity(name = "餐饮", type = CategoryType.EXPENSE, iconKey = "food", colorArgb = 0xFFE57373L),
+        )
+        val salaryCatId = database.categoryDao().insert(
+            CategoryEntity(name = "工资", type = CategoryType.INCOME, iconKey = "salary", colorArgb = 0xFF4DB6ACL),
+        )
+        val day10 = LocalDate.of(2026, 5, 10).toEpochDay()
+        val day15 = LocalDate.of(2026, 5, 15).toEpochDay()
+        database.transactionDao().insertAll(
+            listOf(
+                txEntity(TransactionType.EXPENSE, 8_000L, day10, categoryId = foodCatId),
+                txEntity(TransactionType.REFUND, 2_000L, day15, categoryId = foodCatId),
+                txEntity(TransactionType.INCOME, 50_000L, day15, categoryId = salaryCatId),
+            ),
+        )
+
+        val initial = awaitState {
+            !it.isLoading && it.categoryBreakdown.items.isNotEmpty() && it.monthlyDailyDistribution != null
+        }
+        assertEquals(StatsCategoryDirection.EXPENSE, initial.categoryDirection)
+        assertEquals(Money.ofCents(6_000L), initial.categoryBreakdown.netTotal)
+        assertEquals(31, initial.monthlyDailyDistribution?.cells?.size)
+
+        // Open category drill-down -> reacts to live DB insertion and dismisses cleanly on direction switch
+        viewModel.onCategoryAction(StatsCategoryAction.OpenDetail(initial.categoryBreakdown.items.first()))
+        val withDetail = awaitState { it.categoryDetail?.transactionCount == 2 }
+        assertEquals(Money.ofCents(6_000L), withDetail.categoryDetail?.netAmount)
+
+        database.transactionDao().insert(txEntity(TransactionType.EXPENSE, 4_000L, day15, categoryId = foodCatId))
+        val updatedDetail = awaitState { it.categoryDetail?.transactionCount == 3 }
+        assertEquals(Money.ofCents(10_000L), updatedDetail.categoryDetail?.netAmount)
+
+        viewModel.onCategoryAction(StatsCategoryAction.SelectDirection(StatsCategoryDirection.INCOME))
+        val incomeState = awaitState {
+            it.categoryDirection == StatsCategoryDirection.INCOME && it.categoryDetail == null
+        }
+        assertEquals("工资", incomeState.categoryBreakdown.items.single().categoryName)
+
+        // Monthly daily distribution: toggle BAR + NET_BALANCE, select day 10 (index 9), step +5 -> day 15
+        viewModel.onDailyDistributionAction(
+            StatsDailyDistributionAction.SelectViewMode(StatsDailyDistributionViewMode.BAR),
+        )
+        viewModel.onDailyDistributionAction(
+            StatsDailyDistributionAction.SelectMetric(StatsDailyDistributionMetric.NET_BALANCE),
+        )
+        viewModel.onDailyDistributionAction(StatsDailyDistributionAction.SelectDayIndex(9))
+        val day10State = awaitState {
+            it.dailyDistributionViewMode == StatsDailyDistributionViewMode.BAR &&
+                it.dailyDistributionMetric == StatsDailyDistributionMetric.NET_BALANCE &&
+                it.selectedDistributionCell?.dayOfMonth == 10
+        }
+        assertEquals(Money.ofCents(-8_000L), day10State.selectedDistributionCell?.metricAmount)
+
+        viewModel.onDailyDistributionAction(StatsDailyDistributionAction.StepDay(5))
+        val day15State = awaitState { it.selectedDistributionCell?.dayOfMonth == 15 }
+        assertEquals(Money.ofCents(48_000L), day15State.selectedDistributionCell?.metricAmount)
+
+        // Switching granularity to YEAR hides monthlyDailyDistribution and clears selected day
+        viewModel.selectGranularity(StatsGranularity.YEAR)
+        val yearState = awaitState { it.granularity == StatsGranularity.YEAR }
+        assertNull(yearState.monthlyDailyDistribution)
+        assertNull(yearState.selectedDistributionDayKey)
+    }
+
     private suspend fun seedMultiYearTransactions() {
         val txDao = database.transactionDao()
         txDao.insertAll(
@@ -287,10 +355,12 @@ class StatsViewModelTest {
         type: TransactionType,
         amountCents: Long,
         epochDay: Long,
+        categoryId: Long? = null,
     ): TransactionEntity = TransactionEntity(
         type = type,
         amountCents = amountCents,
         occurredAtEpochMillis = epochDay * 86_400_000L + 36_000_000L,
         localDateEpochDay = epochDay,
+        categoryId = categoryId,
     )
 }

@@ -1,5 +1,6 @@
 package com.nullcost.feature.stats
 
+import androidx.room.withTransaction
 import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.dao.CategorySummaryRow
 import com.nullcost.core.database.dao.DailySummaryRow
@@ -7,6 +8,7 @@ import com.nullcost.core.database.dao.DateRangeRow
 import com.nullcost.core.database.dao.PeriodSummaryRow
 import com.nullcost.core.database.mapper.toDomain
 import com.nullcost.core.model.Category
+import com.nullcost.core.model.CategoryType
 import com.nullcost.core.model.DailySummary
 import com.nullcost.core.model.Money
 import com.nullcost.core.model.PeriodSummary
@@ -29,7 +31,9 @@ class StatsRepository(
     private val database: NullCostDatabase,
 ) {
     private val summaryDao = database.transactionSummaryDao()
+    private val transactionDao = database.transactionDao()
     private val categoryDao = database.categoryDao()
+    private val accountDao = database.accountDao()
 
     fun observePeriodSummary(period: StatsPeriod): Flow<PeriodSummary> =
         summaryDao.observePeriodSummary(
@@ -67,6 +71,25 @@ class StatsRepository(
                 dailySummaries = dailySummaries,
             )
         }
+
+    /**
+     * Atomically reads the period snapshot, comparison baselines (sequential & YoY), and
+     * ledger-wide active date bounds inside a single SQLite transaction whenever the
+     * `transactions` table changes, preventing torn reads across concurrent projections.
+     */
+    fun observePeriodBundle(period: StatsPeriod): Flow<StatsObservedPeriodBundle> =
+        summaryDao.observeDailySummaries(
+            startEpochDay = period.startEpochDay,
+            endEpochDay = period.endEpochDay,
+        ).map {
+            database.withTransaction {
+                StatsObservedPeriodBundle(
+                    snapshot = getPeriodSnapshot(period),
+                    comparisonSnapshot = getPeriodComparison(period),
+                    activeDateBounds = getActiveDateBounds(),
+                )
+            }
+        }.distinctUntilChanged()
 
     suspend fun getPeriodSnapshot(period: StatsPeriod): StatsPeriodSnapshot {
         val summary = getPeriodSummary(period)
@@ -152,6 +175,61 @@ class StatsRepository(
             startEpochDay = period.startEpochDay,
             endEpochDay = period.endEpochDay,
         )
+
+    fun observeAllCategories(): Flow<List<Category>> = combine(
+        categoryDao.observeAllByType(CategoryType.EXPENSE),
+        categoryDao.observeAllByType(CategoryType.INCOME),
+    ) { expenseCategories, incomeCategories ->
+        (expenseCategories + incomeCategories).map { it.toDomain() }
+    }.distinctUntilChanged()
+
+    fun observeCategoryBreakdown(
+        period: StatsPeriod,
+        direction: StatsCategoryDirection,
+    ): Flow<StatsCategoryBreakdown> {
+        val summaryFlow = when (direction) {
+            StatsCategoryDirection.EXPENSE -> observeCategoryExpenseSummaries(period)
+            StatsCategoryDirection.INCOME -> observeCategoryIncomeSummaries(period)
+        }
+        return combine(summaryFlow, observeAllCategories()) { rows, categories ->
+            StatsCategoryBreakdownCalculator.buildBreakdown(
+                direction = direction,
+                rows = rows,
+                categoriesById = categories.associateBy { it.id },
+            )
+        }.distinctUntilChanged()
+    }
+
+    fun observeCategoryDetail(
+        period: StatsPeriod,
+        selection: StatsCategoryDetailSelection,
+    ): Flow<StatsCategoryDetailState> = combine(
+        transactionDao.observeByDateRange(
+            startEpochDay = period.startEpochDay,
+            endEpochDay = period.endEpochDay,
+        ),
+        accountDao.observeAll(),
+    ) { transactionEntities, accountEntities ->
+        val accountsById = accountEntities.associate { it.id to it.toDomain() }
+        val transactions = transactionEntities.map { it.toDomain() }
+        val items = StatsCategoryBreakdownCalculator.buildCategoryTransactions(
+            direction = selection.direction,
+            categoryId = selection.categoryId,
+            categoryName = selection.categoryName,
+            transactions = transactions,
+            accountsById = accountsById,
+        )
+        StatsCategoryDetailState(
+            selection = selection,
+            period = period,
+            netAmount = StatsCategoryBreakdownCalculator.computeNetCategoryAmount(
+                direction = selection.direction,
+                items = items,
+            ),
+            transactionCount = items.size,
+            transactions = items,
+        )
+    }.distinctUntilChanged()
 
     suspend fun getAllCategories(): List<Category> =
         categoryDao.getAll().map { it.toDomain() }
