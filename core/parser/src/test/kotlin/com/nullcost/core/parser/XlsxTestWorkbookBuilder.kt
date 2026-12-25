@@ -54,6 +54,59 @@ internal object XlsxTestWorkbookBuilder {
             """</sst>"""
     }
 
+    data class TestSheetSpec(
+        val name: String,
+        val rows: List<TestRow>,
+        val target: String,
+    )
+
+    fun buildMultiSheetWorkbook(
+        sheets: List<TestSheetSpec>,
+        usesDate1904: Boolean = false,
+        extraEntries: Map<String, ByteArray> = emptyMap(),
+    ): ByteArray {
+        val sharedStrings = SharedStringTableBuilder()
+        val entries = linkedMapOf<String, ByteArray>()
+        val dateAttr = if (usesDate1904) """ date1904="1"""" else ""
+
+        val sheetsXml = sheets.mapIndexed { idx, spec ->
+            val sheetId = idx + 1
+            """<sheet name="${escapeXml(spec.name)}" sheetId="$sheetId" r:id="rId$sheetId"/>"""
+        }.joinToString("")
+        val relsXml = sheets.mapIndexed { idx, spec ->
+            val sheetId = idx + 1
+            """<Relationship Id="rId$sheetId" """ +
+                """Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" """ +
+                """Target="${escapeXml(spec.target)}"/>"""
+        }.joinToString("")
+
+        entries["xl/workbook.xml"] = (
+            """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" +
+                """<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" """ +
+                """xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""" +
+                """<workbookPr$dateAttr/><sheets>$sheetsXml</sheets></workbook>"""
+            ).toByteArray(Charsets.UTF_8)
+        entries["xl/_rels/workbook.xml.rels"] = (
+            """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" +
+                """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""" +
+                """$relsXml</Relationships>"""
+            ).toByteArray(Charsets.UTF_8)
+
+        for (spec in sheets) {
+            val normalizedTarget = if (spec.target.startsWith("/")) {
+                spec.target.removePrefix("/")
+            } else {
+                "xl/${spec.target}"
+            }
+            entries[normalizedTarget] = buildWorksheetXml(spec.rows, sharedStrings).toByteArray(Charsets.UTF_8)
+        }
+        if (sharedStrings.items.isNotEmpty()) {
+            entries["xl/sharedStrings.xml"] = sharedStrings.toXml().toByteArray(Charsets.UTF_8)
+        }
+        entries.putAll(extraEntries)
+        return zipEntries(entries)
+    }
+
     fun buildWorkbook(
         rows: List<TestRow>,
         sheetName: String = "微信支付账单明细",

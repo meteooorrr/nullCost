@@ -25,6 +25,8 @@ data class BillTableRow(
  *
  * @property usesDate1904 true when an XLSX workbook uses Excel's legacy 1904 date system.
  * @property detectedCharset canonical charset name when auto-detected or explicitly decoded from CSV bytes.
+ * @property sheetIndex 0-based worksheet index read from an XLSX workbook.
+ * @property sheetNames ordered worksheet names declared in an XLSX workbook.
  */
 data class BillTableReadResult(
     val format: BillImportFormat,
@@ -32,6 +34,8 @@ data class BillTableReadResult(
     val sheetName: String? = null,
     val usesDate1904: Boolean = false,
     val detectedCharset: String? = null,
+    val sheetIndex: Int = 0,
+    val sheetNames: List<String> = emptyList(),
 )
 
 /**

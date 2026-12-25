@@ -14,11 +14,24 @@ import org.xml.sax.SAXParseException
 import org.xml.sax.ext.LexicalHandler
 import org.xml.sax.helpers.DefaultHandler
 
-internal data class WorkbookMetadata(
-    val firstSheetName: String?,
-    val firstSheetRelId: String?,
-    val usesDate1904: Boolean,
+internal data class WorkbookSheetDescriptor(
+    val name: String,
+    val relId: String?,
 )
+
+internal data class WorkbookMetadata(
+    val sheets: List<WorkbookSheetDescriptor>,
+    val usesDate1904: Boolean,
+) {
+    val firstSheetName: String?
+        get() = sheets.firstOrNull()?.name
+
+    val firstSheetRelId: String?
+        get() = sheets.firstOrNull()?.relId
+
+    val sheetNames: List<String>
+        get() = sheets.map { it.name }
+}
 
 internal class XlsxSecurityLimitException(message: String) : RuntimeException(message)
 
@@ -43,8 +56,7 @@ internal object XlsxXmlParsers {
         val handler = WorkbookHandler()
         parseWithSecureSax(xmlBytes, handler, factoryProvider)
         return WorkbookMetadata(
-            firstSheetName = handler.firstSheetName,
-            firstSheetRelId = handler.firstSheetRelId,
+            sheets = handler.sheets.toList(),
             usesDate1904 = handler.usesDate1904,
         )
     }
@@ -229,8 +241,7 @@ internal object XlsxXmlParsers {
     }
 
     private class WorkbookHandler : SafeXmlHandler() {
-        var firstSheetName: String? = null
-        var firstSheetRelId: String? = null
+        val sheets = mutableListOf<WorkbookSheetDescriptor>()
         var usesDate1904: Boolean = false
 
         override fun startElement(
@@ -246,12 +257,11 @@ internal object XlsxXmlParsers {
                     usesDate1904 = date1904 == "1" || date1904.equals("true", ignoreCase = true)
                 }
                 "sheet" -> {
-                    if (firstSheetRelId == null) {
-                        firstSheetName = attributes.getValue("name")
-                        firstSheetRelId = attributes.getValue(OFFICE_REL_NS, "id")
-                            ?: attributes.getValue("r:id")
-                            ?: attributes.getValue("id")
-                    }
+                    val sheetName = attributes.getValue("name").orEmpty()
+                    val relId = attributes.getValue(OFFICE_REL_NS, "id")
+                        ?: attributes.getValue("r:id")
+                        ?: attributes.getValue("id")
+                    sheets.add(WorkbookSheetDescriptor(name = sheetName, relId = relId))
                 }
             }
         }

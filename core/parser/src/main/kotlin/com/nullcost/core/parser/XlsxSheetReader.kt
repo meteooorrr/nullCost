@@ -84,19 +84,31 @@ object XlsxSheetReader {
     fun readFirstSheet(
         bytes: ByteArray,
         limits: XlsxLimits = XlsxLimits(),
-    ): BillTableReadOutcome = readFirstSheetInternal(bytes, limits, SAXParserFactory::newInstance)
+    ): BillTableReadOutcome = readSheet(bytes = bytes, sheetIndex = 0, limits = limits)
+
+    fun readSheet(
+        bytes: ByteArray,
+        sheetIndex: Int = 0,
+        limits: XlsxLimits = XlsxLimits(),
+    ): BillTableReadOutcome = readFirstSheetInternal(
+        bytes = bytes,
+        limits = limits,
+        factoryProvider = SAXParserFactory::newInstance,
+        sheetIndex = sheetIndex,
+    )
 
     internal fun readFirstSheetInternal(
         bytes: ByteArray,
         limits: XlsxLimits = XlsxLimits(),
         factoryProvider: () -> SAXParserFactory = SAXParserFactory::newInstance,
+        sheetIndex: Int = 0,
     ): BillTableReadOutcome {
-        val preflightFailure = validateArchiveInput(bytes, limits)
+        val preflightFailure = validateArchiveInput(bytes, sheetIndex, limits)
         if (preflightFailure != null) return preflightFailure
 
         return try {
             val entries = extractRelevantEntries(bytes, limits)
-            parseWorkbookEntries(entries, limits, factoryProvider)
+            parseWorkbookEntries(entries, sheetIndex, limits, factoryProvider)
         } catch (ex: XlsxSecurityLimitException) {
             BillTableReadOutcome.Failure(
                 reason = BillReadFailureReason.SECURITY_LIMIT_EXCEEDED,
@@ -130,7 +142,15 @@ object XlsxSheetReader {
         }
     }
 
-    private fun validateArchiveInput(bytes: ByteArray, limits: XlsxLimits): BillTableReadOutcome.Failure? = when {
+    private fun validateArchiveInput(
+        bytes: ByteArray,
+        sheetIndex: Int,
+        limits: XlsxLimits,
+    ): BillTableReadOutcome.Failure? = when {
+        sheetIndex < 0 -> BillTableReadOutcome.Failure(
+            reason = BillReadFailureReason.MISSING_WORKSHEET,
+            message = "Worksheet index must be >= 0, got $sheetIndex",
+        )
         bytes.isEmpty() -> BillTableReadOutcome.Failure(
             reason = BillReadFailureReason.EMPTY_INPUT,
             message = "XLSX input is empty",
@@ -186,6 +206,7 @@ object XlsxSheetReader {
 
     private fun parseWorkbookEntries(
         entries: Map<String, ByteArray>,
+        sheetIndex: Int,
         limits: XlsxLimits,
         factoryProvider: () -> SAXParserFactory,
     ): BillTableReadOutcome {
@@ -195,11 +216,10 @@ object XlsxSheetReader {
         val relationships = findEntry(entries, WORKBOOK_RELS_PATH)?.let {
             XlsxXmlParsers.parseRelationships(it, factoryProvider)
         }.orEmpty()
-        val sheetPath = resolveFirstSheetPath(workbookMeta, relationships, entries)
-        val sheetBytes = sheetPath?.let(entries::get)
+        val resolvedSheet = XlsxSheetResolver.resolveSheet(workbookMeta, relationships, entries, sheetIndex)
             ?: return BillTableReadOutcome.Failure(
                 reason = BillReadFailureReason.MISSING_WORKSHEET,
-                message = "XLSX workbook does not contain a readable worksheet",
+                message = "XLSX workbook does not contain worksheet at index $sheetIndex",
             )
 
         val sharedStrings = findEntry(entries, SHARED_STRINGS_PATH)?.let {
@@ -207,7 +227,7 @@ object XlsxSheetReader {
         }.orEmpty()
 
         val rows = XlsxXmlParsers.parseWorksheet(
-            xmlBytes = sheetBytes,
+            xmlBytes = resolvedSheet.bytes,
             sharedStrings = sharedStrings,
             limits = limits,
             factoryProvider = factoryProvider,
@@ -216,56 +236,16 @@ object XlsxSheetReader {
             BillTableReadResult(
                 format = BillImportFormat.XLSX,
                 rows = rows,
-                sheetName = workbookMeta?.firstSheetName,
+                sheetName = resolvedSheet.name,
                 usesDate1904 = workbookMeta?.usesDate1904 ?: false,
+                sheetIndex = sheetIndex,
+                sheetNames = resolvedSheet.allSheetNames,
             ),
         )
     }
 
-    private fun resolveFirstSheetPath(
-        workbookMeta: WorkbookMetadata?,
-        relationships: Map<String, String>,
-        entries: Map<String, ByteArray>,
-    ): String? {
-        val relTarget = workbookMeta?.firstSheetRelId?.let(relationships::get)
-        val resolvedFromRel = relTarget?.let(::resolveWorkbookRelativePath)
-        val candidates = listOfNotNull(
-            resolvedFromRel,
-            DEFAULT_SHEET_PATH,
-            entries.keys.firstOrNull {
-                it.startsWith("xl/worksheets/", ignoreCase = true) && it.endsWith(".xml", ignoreCase = true)
-            },
-        )
-        return candidates.firstOrNull { candidate ->
-            entries.keys.any { it.equals(candidate, ignoreCase = true) }
-        }?.let { match ->
-            entries.keys.first { it.equals(match, ignoreCase = true) }
-        }
-    }
-
-    private fun resolveWorkbookRelativePath(target: String): String {
-        val cleaned = target.replace('\\', '/').trim()
-        val combined = if (cleaned.startsWith("/")) cleaned.removePrefix("/") else "xl/$cleaned"
-        return normalizeEntryPath(combined)
-    }
-
-    private fun normalizeEntryPath(rawName: String): String {
-        val parts = rawName.replace('\\', '/').trimStart('/').split('/')
-        val resolved = ArrayDeque<String>()
-        for (part in parts) {
-            when (part) {
-                "", "." -> Unit
-                ".." -> {
-                    if (resolved.isEmpty()) {
-                        throw XlsxSecurityLimitException("Illegal path traversal entry in XLSX archive: $rawName")
-                    }
-                    resolved.removeLast()
-                }
-                else -> resolved.addLast(part)
-            }
-        }
-        return resolved.joinToString("/")
-    }
+    private fun normalizeEntryPath(rawName: String): String =
+        XlsxSheetResolver.normalizeEntryPath(rawName)
 
     private fun findEntry(entries: Map<String, ByteArray>, path: String): ByteArray? =
         entries[path] ?: entries.entries.firstOrNull { it.key.equals(path, ignoreCase = true) }?.value
@@ -365,5 +345,99 @@ object XlsxSheetReader {
         if (violation != null) {
             throw XlsxSecurityLimitException(violation)
         }
+    }
+}
+
+private data class ResolvedXlsxSheet(
+    val name: String?,
+    val bytes: ByteArray,
+    val allSheetNames: List<String>,
+)
+
+private object XlsxSheetResolver {
+    private const val DEFAULT_SHEET_PATH = "xl/worksheets/sheet1.xml"
+
+    fun resolveSheet(
+        workbookMeta: WorkbookMetadata?,
+        relationships: Map<String, String>,
+        entries: Map<String, ByteArray>,
+        sheetIndex: Int,
+    ): ResolvedXlsxSheet? {
+        val declaredSheets = workbookMeta?.sheets.orEmpty()
+        return if (declaredSheets.isNotEmpty()) {
+            resolveDeclaredSheet(declaredSheets, relationships, entries, sheetIndex)
+        } else {
+            resolveFallbackSheet(entries, sheetIndex)
+        }
+    }
+
+    fun normalizeEntryPath(rawName: String): String {
+        val parts = rawName.replace('\\', '/').trimStart('/').split('/')
+        val resolved = ArrayDeque<String>()
+        for (part in parts) {
+            when (part) {
+                "", "." -> Unit
+                ".." -> {
+                    if (resolved.isEmpty()) {
+                        throw XlsxSecurityLimitException("Illegal path traversal entry in XLSX archive: $rawName")
+                    }
+                    resolved.removeLast()
+                }
+                else -> resolved.addLast(part)
+            }
+        }
+        return resolved.joinToString("/")
+    }
+
+    private fun resolveDeclaredSheet(
+        declaredSheets: List<WorkbookSheetDescriptor>,
+        relationships: Map<String, String>,
+        entries: Map<String, ByteArray>,
+        sheetIndex: Int,
+    ): ResolvedXlsxSheet? {
+        val descriptor = declaredSheets.getOrNull(sheetIndex) ?: return null
+        val relTarget = descriptor.relId?.let(relationships::get)
+        val resolvedFromRel = relTarget?.let(::resolveWorkbookRelativePath)
+        val fallbackCandidates = if (sheetIndex == 0) {
+            listOfNotNull(resolvedFromRel, DEFAULT_SHEET_PATH, firstWorksheetEntry(entries))
+        } else {
+            listOfNotNull(resolvedFromRel)
+        }
+        val matchedKey = fallbackCandidates.firstNotNullOfOrNull { candidate ->
+            entries.keys.firstOrNull { it.equals(candidate, ignoreCase = true) }
+        }
+        val bytes = matchedKey?.let(entries::get) ?: return null
+        return ResolvedXlsxSheet(
+            name = descriptor.name.ifEmpty { null },
+            bytes = bytes,
+            allSheetNames = declaredSheets.map { it.name },
+        )
+    }
+
+    private fun resolveFallbackSheet(
+        entries: Map<String, ByteArray>,
+        sheetIndex: Int,
+    ): ResolvedXlsxSheet? {
+        val worksheetKeys = entries.keys
+            .filter { it.startsWith("xl/worksheets/", ignoreCase = true) && it.endsWith(".xml", ignoreCase = true) }
+            .sortedWith(compareBy<String>({ !it.equals(DEFAULT_SHEET_PATH, ignoreCase = true) }, { it.lowercase() }))
+        val matchedKey = worksheetKeys.getOrNull(sheetIndex) ?: return null
+        val bytes = entries[matchedKey] ?: return null
+        return ResolvedXlsxSheet(
+            name = null,
+            bytes = bytes,
+            allSheetNames = emptyList(),
+        )
+    }
+
+    private fun firstWorksheetEntry(entries: Map<String, ByteArray>): String? =
+        entries.keys.firstOrNull {
+            it.startsWith("xl/worksheets/", ignoreCase = true) && it.endsWith(".xml", ignoreCase = true)
+        }
+
+    private fun resolveWorkbookRelativePath(target: String): String {
+        val cleaned = target.replace('\\', '/').trim()
+        val combined = if (cleaned.startsWith("/")) cleaned.removePrefix("/") else "xl/$cleaned"
+        return normalizeEntryPath(combined)
     }
 }
