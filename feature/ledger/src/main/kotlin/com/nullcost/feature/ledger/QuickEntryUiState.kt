@@ -76,6 +76,7 @@ data class QuickEntryUiState(
     val errorMessage: String? = null,
     val statusMessage: String? = null,
     val recentTransactions: List<RecentTransactionItem> = emptyList(),
+    val chat: ChatQuickEntryState = ChatQuickEntryState(),
 ) {
     val currentCategories: List<Category>
         get() = when (selectedType) {
@@ -279,6 +280,7 @@ internal fun buildQuickEntryUiState(
     draft: LocalQuickEntryDraftState,
     todayEpochDay: Long,
     zoneId: ZoneId,
+    chat: ChatQuickEntryState = ChatQuickEntryState(),
 ): QuickEntryUiState {
     val activeExpense = allCategories.filter { !it.archived && it.type == CategoryType.EXPENSE }
     val activeIncome = allCategories.filter { !it.archived && it.type == CategoryType.INCOME }
@@ -321,6 +323,7 @@ internal fun buildQuickEntryUiState(
         errorMessage = draft.errorMessage,
         statusMessage = draft.statusMessage,
         recentTransactions = recentItems,
+        chat = chat,
     )
 }
 

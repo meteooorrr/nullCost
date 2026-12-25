@@ -3,8 +3,11 @@ package com.nullcost.feature.ledger
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.nullcost.core.parser.CategoryCorrectionEngine
+import com.nullcost.core.parser.ChatExpenseParser
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -12,16 +15,24 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * Pure-Kotlin DI ViewModel driving the manual quick bookkeeping screen and hybrid account linkage.
  */
 class QuickEntryViewModel(
-    private val repository: LedgerRepository,
-    private val clock: () -> Long = System::currentTimeMillis,
-    private val zoneId: ZoneId = ZoneId.systemDefault(),
+    internal val repository: LedgerRepository,
+    internal val clock: () -> Long = System::currentTimeMillis,
+    internal val zoneId: ZoneId = ZoneId.systemDefault(),
+    internal val batchRecorder: suspend (List<QuickTransactionDraft>, List<Long>) -> List<Long> =
+        repository::recordTransactionsBatch,
 ) : ViewModel() {
     private val initialZonedTime = Instant.ofEpochMilli(clock()).atZone(zoneId)
+    internal val chatParser: ChatExpenseParser = ChatExpenseParser()
+    internal val correctionEngine: CategoryCorrectionEngine = CategoryCorrectionEngine()
+    internal val correctionLearnMutex: Mutex = Mutex()
+    internal val vmScope: CoroutineScope get() = viewModelScope
+    private var nextChatDraftId: Long = 1L
 
     private val draftState = MutableStateFlow(
         LocalQuickEntryDraftState(
@@ -31,19 +42,26 @@ class QuickEntryViewModel(
         ),
     )
 
+    internal val chatState = MutableStateFlow(ChatQuickEntryState())
+
+    private val combinedLocalState = combine(draftState, chatState) { draft, chat ->
+        draft to chat
+    }
+
     val uiState: StateFlow<QuickEntryUiState> = combine(
         repository.observeAllCategories(),
         repository.observeActiveTags(),
         repository.observeAllAccounts(),
         repository.observeRecentTransactions(limit = RECENT_LIMIT),
-        draftState,
-    ) { allCategories, activeTags, allAccounts, recentTransactions, draft ->
+        combinedLocalState,
+    ) { allCategories, activeTags, allAccounts, recentTransactions, (draft, chat) ->
         buildQuickEntryUiState(
             allCategories = allCategories,
             activeTags = activeTags,
             allAccounts = allAccounts,
             recentTransactions = recentTransactions,
             draft = draft,
+            chat = chat,
             todayEpochDay = Instant.ofEpochMilli(clock()).atZone(zoneId).toLocalDate().toEpochDay(),
             zoneId = zoneId,
         )
@@ -76,6 +94,8 @@ class QuickEntryViewModel(
     internal fun updateDraft(transform: (LocalQuickEntryDraftState) -> LocalQuickEntryDraftState) {
         draftState.update(transform)
     }
+
+    internal fun allocateChatDraftId(): Long = nextChatDraftId++
 
     fun onAmountInputChange(raw: String) {
         val sanitized = AmountInputFormatter.sanitizeDirectInput(raw)

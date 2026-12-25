@@ -70,14 +70,14 @@ data class ExpenseRefundSummary(
  * refund offset registration, and atomic hybrid account balance linkage.
  */
 class LedgerRepository(
-    private val database: NullCostDatabase,
-    private val clock: () -> Long = System::currentTimeMillis,
+    internal val database: NullCostDatabase,
+    internal val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val transactionDao = database.transactionDao()
     private val categoryDao = database.categoryDao()
     private val tagDao = database.tagDao()
     private val accountDao = database.accountDao()
-    private val validator = LedgerTransactionValidator(database)
+    internal val validator = LedgerTransactionValidator(database)
 
     fun observeActiveCategories(type: CategoryType): Flow<List<Category>> =
         categoryDao.observeActiveByType(type).map { list -> list.map { it.toDomain() } }
@@ -451,7 +451,7 @@ private suspend fun attachTags(
     return entities.map { entity -> entity.toDomain(tagIds = tagMap[entity.id].orEmpty()) }
 }
 
-private suspend fun applyNetBalanceDeltas(
+internal suspend fun applyNetBalanceDeltas(
     accountDao: AccountDao,
     oldTx: Transaction?,
     newTx: Transaction?,

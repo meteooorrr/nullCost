@@ -60,7 +60,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nullcost.core.model.Category
-import com.nullcost.core.model.Tag
 import com.nullcost.core.ui.NullCostTheme
 import com.nullcost.core.ui.PrivacyEyeToggleButton
 import com.nullcost.core.ui.TransactionAmountText
@@ -116,6 +115,7 @@ fun QuickEntryScreen(
     onToggleExcludeFromStats: (Boolean) -> Unit,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
+    chatCallbacks: ChatQuickEntryCallbacks = ChatQuickEntryCallbacks(),
     onNavigateBack: (() -> Unit)? = null,
 ) {
     var showKeypad by rememberSaveable { mutableStateOf(false) }
@@ -134,6 +134,7 @@ fun QuickEntryScreen(
             uiState = uiState,
             showKeypad = showKeypad,
             onToggleKeypad = { showKeypad = !showKeypad },
+            chatCallbacks = chatCallbacks,
             onSelectType = onSelectType,
             onAmountInputChange = onAmountInputChange,
             onAmountDigit = onAmountDigit,
@@ -181,6 +182,13 @@ fun QuickEntryScreen(
         },
         onDismissAccountPicker = { accountPickerMode = null },
     )
+
+    if (uiState.chat.isConfirmationOpen && uiState.chat.draftItems.isNotEmpty()) {
+        ChatConfirmationDialog(
+            uiState = uiState,
+            callbacks = chatCallbacks,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -210,6 +218,7 @@ private fun QuickEntryBodyContent(
     uiState: QuickEntryUiState,
     showKeypad: Boolean,
     onToggleKeypad: () -> Unit,
+    chatCallbacks: ChatQuickEntryCallbacks,
     onSelectType: (QuickEntryType) -> Unit,
     onAmountInputChange: (String) -> Unit,
     onAmountDigit: (Char) -> Unit,
@@ -233,9 +242,17 @@ private fun QuickEntryBodyContent(
     val spacing = NullCostTheme.spacing
     LazyColumn(
         modifier = modifier.testTag(QUICK_ENTRY_LIST_TAG),
-        contentPadding = PaddingValues(horizontal = spacing.lg, vertical = spacing.md),
-        verticalArrangement = Arrangement.spacedBy(spacing.md),
+        contentPadding = PaddingValues(horizontal = spacing.lg, vertical = spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
+        item(key = "chat_quick_entry") {
+            ChatQuickEntryCard(
+                state = uiState.chat,
+                onInputChange = chatCallbacks.onInputChange,
+                onClearInput = chatCallbacks.onClearInput,
+                onParseClick = chatCallbacks.onParseClick,
+            )
+        }
         item(key = "type_selector") {
             QuickEntryTypeSelector(
                 selectedType = uiState.selectedType,
@@ -274,22 +291,14 @@ private fun QuickEntryBodyContent(
             }
         }
         item(key = "metadata_and_tags") {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                MetadataChipsRow(
-                    uiState = uiState,
-                    onDateClick = onDateClick,
-                    onTimeClick = onTimeClick,
-                    onAccountClick = onAccountClick,
-                    onToggleExcludeFromStats = onToggleExcludeFromStats,
-                )
-                if (uiState.activeTags.isNotEmpty()) {
-                    OptionalTagsRow(
-                        tags = uiState.activeTags,
-                        selectedTagIds = uiState.selectedTagIds,
-                        onToggleTag = onToggleTag,
-                    )
-                }
-            }
+            MetadataAndTagsSection(
+                uiState = uiState,
+                onDateClick = onDateClick,
+                onTimeClick = onTimeClick,
+                onAccountClick = onAccountClick,
+                onToggleExcludeFromStats = onToggleExcludeFromStats,
+                onToggleTag = onToggleTag,
+            )
         }
         item(key = "note_and_submit") {
             NoteAndSubmitSection(
@@ -359,8 +368,8 @@ private fun AmountInputCard(
         tonalElevation = 1.dp,
     ) {
         Column(
-            modifier = Modifier.padding(spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            modifier = Modifier.padding(horizontal = spacing.lg, vertical = spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
             AmountCardHeaderRow(
                 label = "${uiState.selectedType.label}金额",
@@ -443,7 +452,9 @@ private fun AmountCardHeaderRow(
         )
         IconButton(
             onClick = onToggleKeypad,
-            modifier = Modifier.testTag(QUICK_ENTRY_KEYPAD_TOGGLE_TAG),
+            modifier = Modifier
+                .size(32.dp)
+                .testTag(QUICK_ENTRY_KEYPAD_TOGGLE_TAG),
         ) {
             val iconTint = if (showKeypad) {
                 MaterialTheme.colorScheme.primary
@@ -556,8 +567,8 @@ private fun CategoryGridCard(
         tonalElevation = 1.dp,
     ) {
         Column(
-            modifier = Modifier.padding(spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(spacing.md),
+            modifier = Modifier.padding(horizontal = spacing.lg, vertical = spacing.md),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -674,6 +685,51 @@ private fun CategoryGridCell(
 }
 
 @Composable
+private fun MetadataAndTagsSection(
+    uiState: QuickEntryUiState,
+    onDateClick: () -> Unit,
+    onTimeClick: () -> Unit,
+    onAccountClick: () -> Unit,
+    onToggleExcludeFromStats: (Boolean) -> Unit,
+    onToggleTag: (Long) -> Unit,
+) {
+    val spacing = NullCostTheme.spacing
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+        MetadataChipsRow(
+            uiState = uiState,
+            onDateClick = onDateClick,
+            onTimeClick = onTimeClick,
+            onAccountClick = onAccountClick,
+            onToggleExcludeFromStats = onToggleExcludeFromStats,
+        )
+        if (uiState.activeTags.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "标签",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = spacing.xs),
+                )
+                uiState.activeTags.forEach { tag ->
+                    FilterChip(
+                        selected = tag.id in uiState.selectedTagIds,
+                        onClick = { onToggleTag(tag.id) },
+                        label = { Text(text = "#${tag.name}") },
+                        modifier = Modifier.testTag(quickEntryTagChipTag(tag.id)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MetadataChipsRow(
     uiState: QuickEntryUiState,
     onDateClick: () -> Unit,
@@ -743,37 +799,6 @@ private fun MetadataChipsRow(
                     )
                 },
                 modifier = Modifier.testTag(QUICK_ENTRY_EXCLUDE_STATS_CHIP_TAG),
-            )
-        }
-    }
-}
-
-@Composable
-private fun OptionalTagsRow(
-    tags: List<Tag>,
-    selectedTagIds: Set<Long>,
-    onToggleTag: (Long) -> Unit,
-) {
-    val spacing = NullCostTheme.spacing
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "标签",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(end = spacing.xs),
-        )
-        tags.forEach { tag ->
-            FilterChip(
-                selected = tag.id in selectedTagIds,
-                onClick = { onToggleTag(tag.id) },
-                label = { Text(text = "#${tag.name}") },
-                modifier = Modifier.testTag(quickEntryTagChipTag(tag.id)),
             )
         }
     }

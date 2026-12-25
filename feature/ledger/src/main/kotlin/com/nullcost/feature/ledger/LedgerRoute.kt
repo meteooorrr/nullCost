@@ -307,6 +307,24 @@ private fun QuickEntryRouteContent(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val chatCallbacks = remember(viewModel) {
+        ChatQuickEntryCallbacks(
+            onInputChange = viewModel::onChatInputChange,
+            onClearInput = viewModel::clearChatInput,
+            onParseClick = viewModel::parseChatInput,
+            onDismissConfirmation = viewModel::dismissChatConfirmation,
+            onItemSelectedToggle = viewModel::onChatItemSelectedToggle,
+            onItemRemove = viewModel::onChatItemRemove,
+            onItemTypeChange = viewModel::onChatItemTypeChange,
+            onItemAmountChange = viewModel::onChatItemAmountChange,
+            onItemCategoryChange = viewModel::onChatItemCategoryChange,
+            onItemAccountChange = viewModel::onChatItemAccountChange,
+            onItemDateChange = viewModel::onChatItemDateChange,
+            onItemNoteChange = viewModel::onChatItemNoteChange,
+            onItemExcludeFromStatsChange = viewModel::onChatItemExcludeFromStatsChange,
+            onConfirmAll = viewModel::confirmChatItems,
+        )
+    }
     QuickEntryScreen(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
@@ -328,6 +346,7 @@ private fun QuickEntryRouteContent(
         onTimeSelected = viewModel::onTimeSelected,
         onToggleExcludeFromStats = viewModel::onToggleExcludeFromStats,
         onSubmit = viewModel::submitTransaction,
+        chatCallbacks = chatCallbacks,
         onNavigateBack = onNavigateBack,
         modifier = modifier,
     )
