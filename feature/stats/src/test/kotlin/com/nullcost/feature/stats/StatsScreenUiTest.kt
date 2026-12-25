@@ -2,8 +2,10 @@ package com.nullcost.feature.stats
 
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.NullCostDatabaseFactory
@@ -100,6 +103,11 @@ class StatsScreenUiTest {
         composeRule.onNodeWithTag(STATS_SUMMARY_EXPENSE_TAG).assertTextEquals("¥0.00")
         composeRule.onNodeWithTag(STATS_SUMMARY_INCOME_TAG).assertTextEquals("¥0.00")
         composeRule.onNodeWithTag(STATS_SUMMARY_COUNT_TAG).assertTextEquals("计入 0 笔")
+
+        composeRule.onNodeWithTag(STATS_LIST_TAG)
+            .performScrollToNode(hasTestTag(STATS_TREND_CHART_CARD_TAG))
+        composeRule.onNodeWithTag(STATS_TREND_CHART_CANVAS_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(STATS_CHART_HINT_TAG).assertIsDisplayed()
 
         composeRule.onNodeWithTag(STATS_LIST_TAG)
             .performScrollToNode(hasTestTag(EMPTY_STATE_VIEW_TAG))
@@ -284,6 +292,145 @@ class StatsScreenUiTest {
             composeRule.onAllNodesWithText("2026年5月").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag(STATS_SUMMARY_EXPENSE_TAG).assertTextEquals("¥50.00")
+    }
+
+    @Test
+    fun trendChartSwitchingNodeTapAndPrivacyMaskWorkCleanly() {
+        seedTrendComparisonDataset()
+        mountStatsRoute(initialHidden = false)
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(STATS_SUMMARY_CARD_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Scroll to 31-day trend chart card, toggle BAR <-> LINE and series filters
+        composeRule.onNodeWithTag(STATS_LIST_TAG)
+            .performScrollToNode(hasTestTag(STATS_TREND_CHART_CARD_TAG))
+        composeRule.onNodeWithTag(STATS_TREND_CHART_CANVAS_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(STATS_CHART_TYPE_BAR_TAG).performClick()
+        composeRule.onNodeWithTag(STATS_CHART_SERIES_EXPENSE_TAG).performClick()
+        composeRule.onNodeWithTag(STATS_CHART_SERIES_BOTH_TAG).performClick()
+        composeRule.onNodeWithTag(STATS_CHART_TYPE_LINE_TAG).performClick()
+
+        // Tap left edge of Canvas -> selects first day of month (5月1日: expense ¥50.00, 1 笔)
+        composeRule.onNodeWithTag(STATS_TREND_CHART_CANVAS_TAG).performTouchInput {
+            click(Offset(x = 1f, y = height / 2f))
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(STATS_CHART_SELECTED_NODE_CARD_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(STATS_CHART_SELECTED_NODE_LABEL_TAG).assertTextEquals("5月1日")
+        composeRule.onNodeWithTag(STATS_CHART_SELECTED_NODE_EXPENSE_TAG).assertTextEquals("¥50.00")
+        composeRule.onNodeWithTag(STATS_CHART_SELECTED_NODE_COUNT_TAG).assertTextEquals("· 1 笔")
+
+        // Step next node via ">" button -> 5月2日 (¥0.00)
+        composeRule.onNodeWithTag(STATS_CHART_NODE_NEXT_TAG).performClick()
+        composeRule.onNodeWithTag(STATS_CHART_SELECTED_NODE_LABEL_TAG).assertTextEquals("5月2日")
+
+        // Toggle privacy eye ON -> Y-axis ticks, selected node card, and comparison cards ALL mask to ****
+        composeRule.onNodeWithTag(PRIVACY_EYE_TOGGLE_TAG).performClick()
+        val masked = MoneyMaskFormatter.MASKED_PLACEHOLDER
+        composeRule.onNodeWithTag(STATS_CHART_SELECTED_NODE_EXPENSE_TAG).assertTextEquals(masked)
+        composeRule.onNodeWithTag(STATS_CHART_SELECTED_NODE_INCOME_TAG).assertTextEquals(masked)
+        composeRule.onNodeWithTag(STATS_CHART_SELECTED_NODE_NET_TAG).assertTextEquals(masked)
+        composeRule.onNodeWithTag(statsChartYTickTag(0)).assertTextEquals(masked)
+
+        composeRule.onNodeWithTag(STATS_LIST_TAG)
+            .performScrollToNode(hasTestTag(STATS_COMPARISON_SECTION_TAG))
+        assertComparisonScopeMasked("sequential", masked)
+        assertComparisonScopeMasked("yoy", masked)
+        assertTrue(composeRule.onAllNodesWithText("%", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("¥", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("+", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    private fun assertComparisonScopeMasked(scope: String, masked: String) {
+        StatsComparisonMetricType.entries.forEach { metric ->
+            composeRule.onNodeWithTag(statsComparisonBadgeTag(scope, metric)).assertTextEquals(masked)
+            composeRule.onNodeWithTag(statsComparisonDeltaTag(scope, metric)).assertTextEquals(masked)
+        }
+    }
+
+    @Test
+    fun comparisonCardsAndMultiPointChartsRenderAcrossMonthYearAndWeek() {
+        seedTrendComparisonDataset()
+        mountStatsRoute(initialHidden = false)
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(STATS_SUMMARY_CARD_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Verify MoM & YoY comparison cards render exact values for MONTH (2026-05: exp ¥300 vs Apr ¥200 -> +50.0%)
+        composeRule.onNodeWithTag(STATS_LIST_TAG)
+            .performScrollToNode(hasTestTag(STATS_COMPARISON_SECTION_TAG))
+        composeRule.onNodeWithTag(
+            statsComparisonBadgeTag("sequential", StatsComparisonMetricType.EXPENSE),
+        ).assertTextEquals("+50.0%")
+        composeRule.onNodeWithTag(
+            statsComparisonDeltaTag("sequential", StatsComparisonMetricType.EXPENSE),
+        ).assertTextEquals("+¥100.00")
+        composeRule.onNodeWithTag(
+            statsComparisonBadgeTag("yoy", StatsComparisonMetricType.EXPENSE),
+        ).assertTextEquals("+200.0%")
+
+        // Select a node before switching granularity -> verify stale node clears on switch to YEAR
+        composeRule.onNodeWithTag(STATS_LIST_TAG)
+            .performScrollToNode(hasTestTag(STATS_TREND_CHART_CARD_TAG))
+        composeRule.onNodeWithTag(STATS_TREND_CHART_CANVAS_TAG).performTouchInput {
+            click(Offset(x = 1f, y = height / 2f))
+        }
+        composeRule.onNodeWithTag(STATS_CHART_SELECTED_NODE_CARD_TAG).assertIsDisplayed()
+
+        composeRule.onNodeWithTag(STATS_LIST_TAG)
+            .performScrollToNode(hasTestTag(STATS_GRANULARITY_YEAR_TAG))
+        composeRule.onNodeWithTag(STATS_GRANULARITY_YEAR_TAG).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("2026年").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            composeRule.onAllNodesWithTag(STATS_CHART_SELECTED_NODE_CARD_TAG).fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithTag(STATS_LIST_TAG)
+            .performScrollToNode(hasTestTag(STATS_COMPARISON_SECTION_TAG))
+        assertTrue(
+            composeRule.onAllNodesWithTag(STATS_COMPARISON_SEQUENTIAL_TAG).fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithTag(STATS_COMPARISON_YOY_TAG).assertIsDisplayed()
+
+        // 12-month YEAR bar chart & 7-day WEEK line chart render cleanly without crash
+        composeRule.onNodeWithTag(STATS_LIST_TAG)
+            .performScrollToNode(hasTestTag(STATS_TREND_CHART_CARD_TAG))
+        composeRule.onNodeWithTag(STATS_CHART_TYPE_BAR_TAG).performClick()
+        composeRule.onNodeWithTag(STATS_TREND_CHART_CANVAS_TAG).assertIsDisplayed()
+
+        composeRule.onNodeWithTag(STATS_LIST_TAG)
+            .performScrollToNode(hasTestTag(STATS_GRANULARITY_WEEK_TAG))
+        composeRule.onNodeWithTag(STATS_GRANULARITY_WEEK_TAG).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("第", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(STATS_LIST_TAG)
+            .performScrollToNode(hasTestTag(STATS_TREND_CHART_CARD_TAG))
+        composeRule.onNodeWithText("按天 · 7天").assertIsDisplayed()
+        composeRule.onNodeWithTag(STATS_TREND_CHART_CANVAS_TAG).assertIsDisplayed()
+    }
+
+    private fun seedTrendComparisonDataset() = runBlocking {
+        database.transactionDao().insertAll(
+            listOf(
+                // 2025-05 (YoY baseline): expense ¥100, income ¥500
+                txEntity(TransactionType.EXPENSE, 10_000L, LocalDate.of(2025, 5, 10).toEpochDay()),
+                txEntity(TransactionType.INCOME, 50_000L, LocalDate.of(2025, 5, 10).toEpochDay()),
+                // 2026-04 (MoM baseline): expense ¥200, income ¥400
+                txEntity(TransactionType.EXPENSE, 20_000L, LocalDate.of(2026, 4, 15).toEpochDay()),
+                txEntity(TransactionType.INCOME, 40_000L, LocalDate.of(2026, 4, 15).toEpochDay()),
+                // 2026-05 (31-day month): day 1, day 15, day 31 populated
+                txEntity(TransactionType.EXPENSE, 5_000L, LocalDate.of(2026, 5, 1).toEpochDay()),
+                txEntity(TransactionType.EXPENSE, 10_000L, LocalDate.of(2026, 5, 15).toEpochDay()),
+                txEntity(TransactionType.INCOME, 60_000L, LocalDate.of(2026, 5, 15).toEpochDay()),
+                txEntity(TransactionType.EXPENSE, 15_000L, LocalDate.of(2026, 5, 31).toEpochDay()),
+            ),
+        )
     }
 
     @Test

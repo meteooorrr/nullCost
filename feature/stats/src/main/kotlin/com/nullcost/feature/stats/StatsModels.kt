@@ -199,6 +199,11 @@ data class StatsUiState(
     val today: LocalDate,
     val summary: PeriodSummary = ZERO_PERIOD_SUMMARY,
     val buckets: List<StatsPeriodBucket> = emptyList(),
+    val comparison: StatsPeriodComparison = StatsPeriodComparison.EMPTY,
+    val chartType: StatsTrendChartType = StatsTrendChartType.LINE,
+    val seriesMode: StatsTrendSeriesMode = StatsTrendSeriesMode.BOTH,
+    val trendChart: StatsTrendChartData = StatsTrendChartData.EMPTY,
+    val selectedBucketKey: String? = null,
     val activeDateBounds: StatsActiveDateBounds = StatsActiveDateBounds(),
     val selectableYears: List<Int> = listOf(today.year),
     val canStepPrevious: Boolean = true,
@@ -212,6 +217,14 @@ data class StatsUiState(
 
     val activeBucketCount: Int
         get() = buckets.count { it.hasActivity }
+
+    val selectedBucket: StatsPeriodBucket?
+        get() = selectedBucketKey?.let { key -> buckets.firstOrNull { it.key == key } }
+
+    val selectedBucketIndex: Int?
+        get() = selectedBucketKey?.let { key ->
+            buckets.indexOfFirst { it.key == key }.takeIf { it >= 0 }
+        }
 
     val previousPeriod: StatsPeriod?
         get() = if (canStepPrevious) selectedPeriod.previousPeriod() else null

@@ -44,6 +44,11 @@ fun StatsRoute(
         onNextPeriod = viewModel::nextPeriod,
         onOpenPeriodPicker = { showPeriodPicker = true },
         onJumpToCurrentPeriod = viewModel::jumpToCurrentPeriod,
+        onSelectChartType = viewModel::selectChartType,
+        onSelectSeriesMode = viewModel::selectSeriesMode,
+        onSelectBucketAt = viewModel::selectBucketAt,
+        onStepSelectedBucket = viewModel::stepSelectedBucket,
+        onClearSelectedBucket = viewModel::clearSelectedBucket,
         modifier = modifier,
     )
 

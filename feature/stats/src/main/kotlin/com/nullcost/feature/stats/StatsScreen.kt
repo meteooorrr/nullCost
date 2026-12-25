@@ -1,5 +1,6 @@
 package com.nullcost.feature.stats
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
@@ -85,6 +87,11 @@ fun StatsScreen(
     onOpenPeriodPicker: () -> Unit,
     onJumpToCurrentPeriod: () -> Unit,
     modifier: Modifier = Modifier,
+    onSelectChartType: (StatsTrendChartType) -> Unit = {},
+    onSelectSeriesMode: (StatsTrendSeriesMode) -> Unit = {},
+    onSelectBucketAt: (Int) -> Unit = {},
+    onStepSelectedBucket: (Int) -> Unit = {},
+    onClearSelectedBucket: () -> Unit = {},
 ) {
     var showEmptyBuckets by rememberSaveable { mutableStateOf(false) }
 
@@ -115,6 +122,11 @@ fun StatsScreen(
                 onNextPeriod = onNextPeriod,
                 onOpenPeriodPicker = onOpenPeriodPicker,
                 onJumpToCurrentPeriod = onJumpToCurrentPeriod,
+                onSelectChartType = onSelectChartType,
+                onSelectSeriesMode = onSelectSeriesMode,
+                onSelectBucketAt = onSelectBucketAt,
+                onStepSelectedBucket = onStepSelectedBucket,
+                onClearSelectedBucket = onClearSelectedBucket,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
@@ -133,6 +145,11 @@ private fun StatsContentList(
     onNextPeriod: () -> Unit,
     onOpenPeriodPicker: () -> Unit,
     onJumpToCurrentPeriod: () -> Unit,
+    onSelectChartType: (StatsTrendChartType) -> Unit,
+    onSelectSeriesMode: (StatsTrendSeriesMode) -> Unit,
+    onSelectBucketAt: (Int) -> Unit,
+    onStepSelectedBucket: (Int) -> Unit,
+    onClearSelectedBucket: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = NullCostTheme.spacing
@@ -171,30 +188,65 @@ private fun StatsContentList(
         item(key = "period_summary_card") {
             StatsPeriodSummaryCard(uiState = uiState)
         }
-        if (!uiState.hasDataInPeriod) {
-            item(key = "empty_period_state") {
-                EmptyStateView(
-                    title = "${uiState.selectedPeriod.label}暂无统计数据",
-                    description = "当前周期暂无计入收支的流水（转账、还款、不计入收支及回收站记录不计入统计），可切换历史周期查看。",
-                    icon = Icons.Outlined.BarChart,
-                    actionLabel = "选择历史周期",
-                    onActionClick = onOpenPeriodPicker,
-                )
-            }
-        } else {
-            item(key = "bucket_section_header") {
-                StatsBucketSectionHeader(
-                    granularity = uiState.granularity,
-                    activeCount = uiState.activeBucketCount,
-                    totalCount = uiState.buckets.size,
-                    showEmptyBuckets = showEmptyBuckets,
-                    onToggleShowEmptyBuckets = onToggleShowEmptyBuckets,
-                )
-            }
-            items(items = displayedBuckets, key = { bucket -> "bucket_${bucket.key}" }) { bucket ->
-                StatsBucketRowCard(bucket = bucket)
-            }
+        item(key = "period_comparison_section") {
+            StatsComparisonSection(
+                granularity = uiState.granularity,
+                comparison = uiState.comparison,
+            )
         }
+        item(key = "trend_chart_card") {
+            StatsTrendChartCard(
+                uiState = uiState,
+                onSelectChartType = onSelectChartType,
+                onSelectSeriesMode = onSelectSeriesMode,
+                onSelectBucketAt = onSelectBucketAt,
+                onStepSelectedBucket = onStepSelectedBucket,
+                onClearSelectedBucket = onClearSelectedBucket,
+            )
+        }
+        statsBreakdownSection(
+            uiState = uiState,
+            displayedBuckets = displayedBuckets,
+            showEmptyBuckets = showEmptyBuckets,
+            onToggleShowEmptyBuckets = onToggleShowEmptyBuckets,
+            onOpenPeriodPicker = onOpenPeriodPicker,
+        )
+    }
+}
+
+private fun LazyListScope.statsBreakdownSection(
+    uiState: StatsUiState,
+    displayedBuckets: List<StatsPeriodBucket>,
+    showEmptyBuckets: Boolean,
+    onToggleShowEmptyBuckets: () -> Unit,
+    onOpenPeriodPicker: () -> Unit,
+) {
+    if (!uiState.hasDataInPeriod) {
+        item(key = "empty_period_state") {
+            EmptyStateView(
+                title = "${uiState.selectedPeriod.label}暂无统计数据",
+                description = "当前周期暂无计入收支的流水（转账、还款、不计入收支及回收站记录不计入统计），可切换历史周期查看。",
+                icon = Icons.Outlined.BarChart,
+                actionLabel = "选择历史周期",
+                onActionClick = onOpenPeriodPicker,
+            )
+        }
+        return
+    }
+    item(key = "bucket_section_header") {
+        StatsBucketSectionHeader(
+            granularity = uiState.granularity,
+            activeCount = uiState.activeBucketCount,
+            totalCount = uiState.buckets.size,
+            showEmptyBuckets = showEmptyBuckets,
+            onToggleShowEmptyBuckets = onToggleShowEmptyBuckets,
+        )
+    }
+    items(items = displayedBuckets, key = { bucket -> "bucket_${bucket.key}" }) { bucket ->
+        StatsBucketRowCard(
+            bucket = bucket,
+            isSelected = bucket.key == uiState.selectedBucketKey,
+        )
     }
 }
 
@@ -534,8 +586,16 @@ private fun StatsBucketSectionHeader(
 }
 
 @Composable
-private fun StatsBucketRowCard(bucket: StatsPeriodBucket) {
+private fun StatsBucketRowCard(
+    bucket: StatsPeriodBucket,
+    isSelected: Boolean,
+) {
     val spacing = NullCostTheme.spacing
+    val border = if (isSelected) {
+        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+    } else {
+        null
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -543,6 +603,7 @@ private fun StatsBucketRowCard(bucket: StatsPeriodBucket) {
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
+        border = border,
     ) {
         Row(
             modifier = Modifier

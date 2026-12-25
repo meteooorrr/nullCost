@@ -148,6 +148,36 @@ class StatsRepositoryTest {
         assertEquals(StatsUiState.ZERO_PERIOD_SUMMARY, summary)
     }
 
+    @Test
+    fun observesPeriodComparisonWithYearDeduplicationAnd1970Boundary() = runBlocking {
+        val txDao = database.transactionDao()
+        txDao.insertAll(
+            listOf(
+                txEntity(TransactionType.EXPENSE, 12_000L, LocalDate.of(2025, 5, 10).toEpochDay()),
+                txEntity(TransactionType.EXPENSE, 18_000L, LocalDate.of(2026, 4, 20).toEpochDay()),
+                txEntity(TransactionType.EXPENSE, 15_000L, LocalDate.of(2026, 5, 15).toEpochDay()),
+            ),
+        )
+
+        val monthComp = repository.observePeriodComparison(StatsPeriodEngine.monthOf(2026, 5)).first()
+        assertEquals("2026年4月", monthComp.previousPeriod?.label)
+        assertEquals(Money.ofCents(18_000L), monthComp.previousSummary?.totalExpense)
+        assertEquals("2025年5月", monthComp.yearOverYearPeriod?.label)
+        assertEquals(Money.ofCents(12_000L), monthComp.yearOverYearSummary?.totalExpense)
+
+        val yearComp = repository.observePeriodComparison(StatsPeriodEngine.yearOf(2026)).first()
+        assertNull(yearComp.previousPeriod)
+        assertNull(yearComp.previousSummary)
+        assertEquals("2025年", yearComp.yearOverYearPeriod?.label)
+        assertEquals(Money.ofCents(12_000L), yearComp.yearOverYearSummary?.totalExpense)
+
+        val boundaryComp = repository.observePeriodComparison(StatsPeriodEngine.monthOf(1970, 1)).first()
+        assertNull(boundaryComp.previousPeriod)
+        assertNull(boundaryComp.previousSummary)
+        assertNull(boundaryComp.yearOverYearPeriod)
+        assertNull(boundaryComp.yearOverYearSummary)
+    }
+
     private fun txEntity(
         type: TransactionType,
         amountCents: Long,

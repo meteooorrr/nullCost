@@ -19,6 +19,8 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -163,6 +165,106 @@ class StatsViewModelTest {
             it.selectedPeriod.label == "2021年" && it.summary.totalExpense == Money.ofCents(10_000L)
         }
         assertEquals(Money.ofCents(590_000L), restored2021.summary.netBalance)
+    }
+
+    @Test
+    fun syncsComparisonsAndClearsStaleSelectedBucketOnPeriodAndGranularitySwitch() = runBlocking {
+        val txDao = database.transactionDao()
+        txDao.insertAll(
+            listOf(
+                // 2025-05 (YoY baseline for 2026-05): expense ¥100, income ¥500
+                txEntity(TransactionType.EXPENSE, 10_000L, LocalDate.of(2025, 5, 10).toEpochDay()),
+                txEntity(TransactionType.INCOME, 50_000L, LocalDate.of(2025, 5, 10).toEpochDay()),
+                // 2026-04 (MoM baseline for 2026-05): expense ¥200, income ¥400
+                txEntity(TransactionType.EXPENSE, 20_000L, LocalDate.of(2026, 4, 15).toEpochDay()),
+                txEntity(TransactionType.INCOME, 40_000L, LocalDate.of(2026, 4, 15).toEpochDay()),
+                // 2026-05 (current): expense ¥150, income ¥600
+                txEntity(TransactionType.EXPENSE, 15_000L, LocalDate.of(2026, 5, 14).toEpochDay()),
+                txEntity(TransactionType.INCOME, 60_000L, LocalDate.of(2026, 5, 15).toEpochDay()),
+            ),
+        )
+
+        val may2026 = awaitState {
+            !it.isLoading &&
+                it.summary.totalExpense == Money.ofCents(15_000L) &&
+                it.comparison.sequential?.expense?.formattedChangeBadge == "-25.0%"
+        }
+        // MoM: 150 vs 200 -> -25.0% (-¥50.00); YoY: 150 vs 100 -> +50.0% (+¥50.00)
+        assertEquals("环比上月", may2026.comparison.sequential?.title)
+        assertEquals("-25.0%", may2026.comparison.sequential?.expense?.formattedChangeBadge)
+        assertEquals("+50.0%", may2026.comparison.sequential?.income?.formattedChangeBadge)
+        assertEquals("同比去年同月", may2026.comparison.yearOverYear?.title)
+        assertEquals("+50.0%", may2026.comparison.yearOverYear?.expense?.formattedChangeBadge)
+        assertEquals("+20.0%", may2026.comparison.yearOverYear?.income?.formattedChangeBadge)
+        assertEquals(31, may2026.trendChart.points.size)
+
+        // Select a node (day 14 -> index 13) & switch chart type / series mode
+        viewModel.selectChartType(StatsTrendChartType.BAR)
+        viewModel.selectSeriesMode(StatsTrendSeriesMode.EXPENSE)
+        viewModel.selectBucketAt(13)
+        val selectedState = awaitState {
+            it.chartType == StatsTrendChartType.BAR &&
+                it.seriesMode == StatsTrendSeriesMode.EXPENSE &&
+                it.selectedBucket?.key == "2026-05-14"
+        }
+        assertEquals(Money.ofCents(15_000L), selectedState.selectedBucket?.summary?.totalExpense)
+
+        // Step next node -> 2026-05-15
+        viewModel.stepSelectedBucket(1)
+        val steppedState = awaitState { it.selectedBucket?.key == "2026-05-15" }
+        assertEquals(Money.ofCents(60_000L), steppedState.selectedBucket?.summary?.totalIncome)
+
+        // Switch granularity to YEAR -> stale bucket MUST be cleared and sequential comparison deduplicated
+        viewModel.selectGranularity(StatsGranularity.YEAR)
+        val year2026 = awaitState { it.granularity == StatsGranularity.YEAR }
+        assertNull(year2026.selectedBucketKey)
+        assertNull(year2026.selectedBucket)
+        assertNull(year2026.comparison.sequential)
+        assertEquals("同比去年", year2026.comparison.yearOverYear?.title)
+        assertEquals(12, year2026.trendChart.points.size)
+
+        // Select a monthly bucket then step previous year -> stale selection cleared
+        viewModel.selectBucketAt(4)
+        awaitState { it.selectedBucket?.key == "2026-05" }
+        viewModel.previousPeriod()
+        val year2025 = awaitState { it.selectedPeriod.label == "2025年" }
+        assertNull(year2025.selectedBucketKey)
+        assertNull(year2025.selectedBucket)
+
+        // Jump to 1970 earliest boundary -> comparison returns null gracefully
+        viewModel.selectYear(1970)
+        val year1970 = awaitState { it.selectedPeriod.label == "1970年" }
+        assertNull(year1970.comparison.sequential)
+        assertNull(year1970.comparison.yearOverYear)
+        assertNotNull(year1970.comparison.yearOverYearUnavailableReason)
+    }
+
+    @Test
+    fun baselinePeriodMutationsRefreshComparisonsReactivelyWithoutCurrentPeriodChanges() = runBlocking {
+        val txDao = database.transactionDao()
+        // Populate only current month (2026-05): expense ¥150
+        txDao.insert(txEntity(TransactionType.EXPENSE, 15_000L, LocalDate.of(2026, 5, 10).toEpochDay()))
+
+        val initial = awaitState {
+            !it.isLoading && it.summary.totalExpense == Money.ofCents(15_000L)
+        }
+        assertEquals("新增", initial.comparison.sequential?.expense?.formattedChangeBadge)
+        assertEquals("新增", initial.comparison.yearOverYear?.expense?.formattedChangeBadge)
+
+        // Mutate previous month (2026-04) only -> MoM must refresh reactively to +50.0% (+¥50.00)
+        txDao.insert(txEntity(TransactionType.EXPENSE, 10_000L, LocalDate.of(2026, 4, 12).toEpochDay()))
+        val afterMomBaseline = awaitState {
+            it.comparison.sequential?.expense?.formattedChangeBadge == "+50.0%"
+        }
+        assertEquals("+¥50.00", afterMomBaseline.comparison.sequential?.expense?.formattedDeltaText)
+        assertEquals("新增", afterMomBaseline.comparison.yearOverYear?.expense?.formattedChangeBadge)
+
+        // Mutate prior-year same month (2025-05) only -> YoY must refresh reactively to -50.0% (-¥150.00)
+        txDao.insert(txEntity(TransactionType.EXPENSE, 30_000L, LocalDate.of(2025, 5, 8).toEpochDay()))
+        val afterYoyBaseline = awaitState {
+            it.comparison.yearOverYear?.expense?.formattedChangeBadge == "-50.0%"
+        }
+        assertEquals("-¥150.00", afterYoyBaseline.comparison.yearOverYear?.expense?.formattedDeltaText)
     }
 
     private suspend fun seedMultiYearTransactions() {

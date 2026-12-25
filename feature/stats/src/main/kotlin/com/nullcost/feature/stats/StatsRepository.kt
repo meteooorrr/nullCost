@@ -14,6 +14,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /**
@@ -55,13 +56,10 @@ class StatsRepository(
         ).map(DailySummaryRow::toDailySummary)
 
     fun observePeriodSnapshot(period: StatsPeriod): Flow<StatsPeriodSnapshot> =
-        combine(
-            observePeriodSummary(period),
-            observeDailySummaries(period),
-        ) { summary, dailySummaries ->
+        observeDailySummaries(period).map { dailySummaries ->
             StatsPeriodSnapshot(
                 period = period,
-                summary = summary,
+                summary = summarizeDailySummaries(dailySummaries),
                 buckets = StatsBucketBuilder.buildBuckets(
                     period = period,
                     dailySummaries = dailySummaries,
@@ -81,6 +79,51 @@ class StatsRepository(
                 dailySummaries = dailySummaries,
             ),
             dailySummaries = dailySummaries,
+        )
+    }
+
+    /**
+     * Observes comparison baseline summaries for [period]:
+     * - Sequential previous period (for WEEK/MONTH; omitted for YEAR to avoid duplicating YoY)
+     * - Year-over-year period (for WEEK/MONTH/YEAR; `null` at the 1970 earliest history boundary)
+     */
+    fun observePeriodComparison(period: StatsPeriod): Flow<StatsPeriodComparisonSnapshot> {
+        val previousPeriod = if (period.granularity != StatsGranularity.YEAR && period.canStepPrevious) {
+            period.previousPeriod()
+        } else {
+            null
+        }
+        val yoyPeriod = period.yearOverYearPeriod()
+
+        val previousSummaryFlow: Flow<PeriodSummary?> = previousPeriod
+            ?.let(::observePeriodSummary)
+            ?: flowOf(null)
+        val yoySummaryFlow: Flow<PeriodSummary?> = yoyPeriod
+            ?.let(::observePeriodSummary)
+            ?: flowOf(null)
+
+        return combine(previousSummaryFlow, yoySummaryFlow) { previousSummary, yoySummary ->
+            StatsPeriodComparisonSnapshot(
+                previousPeriod = previousPeriod,
+                previousSummary = previousSummary,
+                yearOverYearPeriod = yoyPeriod,
+                yearOverYearSummary = yoySummary,
+            )
+        }.distinctUntilChanged()
+    }
+
+    suspend fun getPeriodComparison(period: StatsPeriod): StatsPeriodComparisonSnapshot {
+        val previousPeriod = if (period.granularity != StatsGranularity.YEAR && period.canStepPrevious) {
+            period.previousPeriod()
+        } else {
+            null
+        }
+        val yoyPeriod = period.yearOverYearPeriod()
+        return StatsPeriodComparisonSnapshot(
+            previousPeriod = previousPeriod,
+            previousSummary = previousPeriod?.let { getPeriodSummary(it) },
+            yearOverYearPeriod = yoyPeriod,
+            yearOverYearSummary = yoyPeriod?.let { getPeriodSummary(it) },
         )
     }
 
@@ -142,3 +185,23 @@ private fun DateRangeRow.toActiveDateBounds(): StatsActiveDateBounds =
         minDate = minEpochDay?.let(LocalDate::ofEpochDay),
         maxDate = maxEpochDay?.let(LocalDate::ofEpochDay),
     )
+
+private fun summarizeDailySummaries(dailySummaries: List<DailySummary>): PeriodSummary {
+    if (dailySummaries.isEmpty()) return StatsUiState.ZERO_PERIOD_SUMMARY
+    var totalIncomeCents = 0L
+    var totalExpenseCents = 0L
+    var totalCount = 0
+    for (day in dailySummaries) {
+        totalIncomeCents = Math.addExact(totalIncomeCents, day.totalIncome.cents)
+        totalExpenseCents = Math.addExact(totalExpenseCents, day.totalExpense.cents)
+        totalCount = Math.addExact(totalCount, day.transactionCount)
+    }
+    val income = Money.ofCents(totalIncomeCents)
+    val expense = Money.ofCents(totalExpenseCents)
+    return PeriodSummary(
+        totalIncome = income,
+        totalExpense = expense,
+        netBalance = income - expense,
+        transactionCount = totalCount,
+    )
+}

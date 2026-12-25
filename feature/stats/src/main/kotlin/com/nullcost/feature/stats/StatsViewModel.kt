@@ -11,11 +11,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 
 /**
- * Pure-Kotlin DI ViewModel driving multi-period (WEEK / MONTH / YEAR) statistics and arbitrary
- * historical browsing with cohesive anchor-date preservation across granularity switches.
+ * Pure-Kotlin DI ViewModel driving multi-period (WEEK / MONTH / YEAR) statistics, arbitrary
+ * historical browsing, period-over-period / year-over-year comparisons, and interactive
+ * income/expense trend charts.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class StatsViewModel(
@@ -29,17 +29,42 @@ class StatsViewModel(
         date = initialToday,
     )
     private val selectedPeriodFlow = MutableStateFlow(initialPeriod)
+    private val chartTypeFlow = MutableStateFlow(StatsTrendChartType.LINE)
+    private val seriesModeFlow = MutableStateFlow(StatsTrendSeriesMode.BOTH)
+    private val selectedBucketKeyFlow = MutableStateFlow<String?>(null)
 
-    private val periodSnapshotFlow = selectedPeriodFlow.flatMapLatest { period ->
-        repository.observePeriodSnapshot(period)
+    private data class ObservedPeriodData(
+        val snapshot: StatsPeriodSnapshot,
+        val comparisonSnapshot: StatsPeriodComparisonSnapshot,
+        val activeDateBounds: StatsActiveDateBounds,
+    )
+
+    private val periodDataFlow = selectedPeriodFlow.flatMapLatest { period ->
+        combine(
+            repository.observePeriodSnapshot(period),
+            repository.observePeriodComparison(period),
+        ) { snapshot, comparisonSnapshot ->
+            ObservedPeriodData(
+                snapshot = snapshot,
+                comparisonSnapshot = comparisonSnapshot,
+                activeDateBounds = repository.getActiveDateBounds(),
+            )
+        }
     }
 
     val uiState: StateFlow<StatsUiState> = combine(
-        periodSnapshotFlow,
-        repository.observeActiveDateBounds(),
-    ) { snapshot, bounds ->
+        periodDataFlow,
+        chartTypeFlow,
+        seriesModeFlow,
+        selectedBucketKeyFlow,
+    ) { observed, chartType, seriesMode, selectedBucketKey ->
         val today = todayProvider()
+        val snapshot = observed.snapshot
+        val bounds = observed.activeDateBounds
         val period = snapshot.period
+        val resolvedBucketKey = selectedBucketKey?.takeIf { key ->
+            snapshot.buckets.any { it.key == key }
+        }
         StatsUiState(
             isLoading = false,
             granularity = period.granularity,
@@ -47,6 +72,19 @@ class StatsViewModel(
             today = today,
             summary = snapshot.summary,
             buckets = snapshot.buckets,
+            comparison = StatsComparisonCalculator.calculate(
+                currentPeriod = period,
+                currentSummary = snapshot.summary,
+                comparisonSnapshot = observed.comparisonSnapshot,
+            ),
+            chartType = chartType,
+            seriesMode = seriesMode,
+            trendChart = StatsTrendChartCalculator.buildChartData(
+                period = period,
+                buckets = snapshot.buckets,
+                seriesMode = seriesMode,
+            ),
+            selectedBucketKey = resolvedBucketKey,
             activeDateBounds = bounds,
             selectableYears = StatsPeriodEngine.selectableYears(
                 bounds = bounds,
@@ -71,21 +109,21 @@ class StatsViewModel(
     )
 
     fun selectGranularity(granularity: StatsGranularity) {
-        selectedPeriodFlow.update { current ->
+        updateSelectedPeriod { current ->
             StatsPeriodEngine.switchGranularity(current = current, target = granularity)
         }
     }
 
     fun previousPeriod() {
-        selectedPeriodFlow.update(StatsPeriodEngine::previousPeriod)
+        updateSelectedPeriod(StatsPeriodEngine::previousPeriod)
     }
 
     fun nextPeriod() {
-        selectedPeriodFlow.update(StatsPeriodEngine::nextPeriod)
+        updateSelectedPeriod(StatsPeriodEngine::nextPeriod)
     }
 
     fun selectYear(year: Int) {
-        selectedPeriodFlow.update { current ->
+        updateSelectedPeriod { current ->
             StatsPeriodEngine.yearOf(
                 year = year,
                 preferredMonth = current.anchorDate.monthValue,
@@ -95,7 +133,7 @@ class StatsViewModel(
     }
 
     fun selectYearMonth(year: Int, month: Int) {
-        selectedPeriodFlow.update { current ->
+        updateSelectedPeriod { current ->
             StatsPeriodEngine.monthOf(
                 year = year,
                 month = month,
@@ -105,24 +143,71 @@ class StatsViewModel(
     }
 
     fun selectWeekContaining(date: LocalDate) {
-        selectedPeriodFlow.value = StatsPeriodEngine.weekOf(date)
+        updateSelectedPeriod { StatsPeriodEngine.weekOf(date) }
     }
 
     fun selectIsoWeek(isoWeekYear: Int, weekNumber: Int) {
-        selectedPeriodFlow.value = StatsPeriodEngine.isoWeekOf(
-            isoWeekYear = isoWeekYear,
-            weekNumber = weekNumber,
-        )
+        updateSelectedPeriod {
+            StatsPeriodEngine.isoWeekOf(
+                isoWeekYear = isoWeekYear,
+                weekNumber = weekNumber,
+            )
+        }
     }
 
     fun selectPeriod(period: StatsPeriod) {
-        selectedPeriodFlow.value = period
+        updateSelectedPeriod { period }
     }
 
     fun jumpToCurrentPeriod() {
         val today = todayProvider()
-        selectedPeriodFlow.update { current ->
+        updateSelectedPeriod { current ->
             StatsPeriodEngine.periodFor(granularity = current.granularity, date = today)
+        }
+    }
+
+    fun selectChartType(chartType: StatsTrendChartType) {
+        chartTypeFlow.value = chartType
+    }
+
+    fun selectSeriesMode(seriesMode: StatsTrendSeriesMode) {
+        seriesModeFlow.value = seriesMode
+    }
+
+    fun selectBucket(bucketKey: String?) {
+        if (bucketKey == null) {
+            selectedBucketKeyFlow.value = null
+            return
+        }
+        val existsInCurrent = uiState.value.buckets.any { it.key == bucketKey }
+        if (existsInCurrent) {
+            selectedBucketKeyFlow.value = bucketKey
+        }
+    }
+
+    fun selectBucketAt(index: Int) {
+        val target = uiState.value.buckets.getOrNull(index) ?: return
+        selectedBucketKeyFlow.value = target.key
+    }
+
+    fun stepSelectedBucket(delta: Int) {
+        val buckets = uiState.value.buckets
+        if (buckets.isEmpty()) return
+        val currentIdx = uiState.value.selectedBucketIndex ?: 0
+        val nextIdx = (currentIdx + delta).coerceIn(0, buckets.lastIndex)
+        selectedBucketKeyFlow.value = buckets[nextIdx].key
+    }
+
+    fun clearSelectedBucket() {
+        selectedBucketKeyFlow.value = null
+    }
+
+    private fun updateSelectedPeriod(transform: (StatsPeriod) -> StatsPeriod) {
+        val current = selectedPeriodFlow.value
+        val updated = transform(current)
+        if (updated != current) {
+            selectedBucketKeyFlow.value = null
+            selectedPeriodFlow.value = updated
         }
     }
 
