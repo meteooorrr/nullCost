@@ -22,6 +22,7 @@ import com.nullcost.feature.assets.SavingsPlanCreateDraft
 import com.nullcost.feature.ledger.LedgerHomeViewModel
 import com.nullcost.feature.ledger.QuickTransactionDraft
 import com.nullcost.feature.ledger.RefundDraft
+import com.nullcost.feature.settings.MigrationBackupInspectResult
 import com.nullcost.feature.stats.StatsPeriodEngine
 import java.time.LocalDate
 import java.time.ZoneId
@@ -409,6 +410,14 @@ class AppContainerTest {
             val bounds = container.statsRepository.getActiveDateBounds()
             assertEquals(leapDay, bounds.minDate)
             assertEquals(leapDay, bounds.maxDate)
+
+            // Verify F-027 migration backup & verified restore roundtrip via AppContainer wiring
+            val prepared = container.migrationBackupRepository.prepareManualSaveBackup()
+            val inspected = container.migrationBackupRepository.inspectBackup(prepared.encoded.zipBytes)
+            assertTrue(inspected is MigrationBackupInspectResult.Verified)
+            val verified = inspected as MigrationBackupInspectResult.Verified
+            assertEquals(3, verified.preview.recordCounts.transactions)
+            assertTrue(verified.preview.recordCounts.categories > 0)
         } finally {
             inMemoryDb.close()
         }

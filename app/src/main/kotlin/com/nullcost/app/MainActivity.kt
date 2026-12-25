@@ -37,6 +37,7 @@ import com.nullcost.feature.ledger.LEDGER_ROUTE
 import com.nullcost.feature.ledger.LedgerRepository
 import com.nullcost.feature.ledger.LedgerRoute
 import com.nullcost.feature.settings.CategoryTagRepository
+import com.nullcost.feature.settings.MigrationBackupRepository
 import com.nullcost.feature.settings.SETTINGS_ROUTE
 import com.nullcost.feature.settings.SettingsRoute
 import com.nullcost.feature.stats.STATS_ROUTE
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
                         savingsPlanRepository = container.savingsPlanRepository,
                         loanRepository = container.loanRepository,
                         categoryTagRepository = container.categoryTagRepository,
+                        migrationBackupRepository = container.migrationBackupRepository,
                     )
                 }
             }
@@ -86,6 +88,7 @@ fun NullCostAppShell(
     savingsPlanRepository: SavingsPlanRepository? = null,
     loanRepository: LoanRepository? = null,
     categoryTagRepository: CategoryTagRepository? = null,
+    migrationBackupRepository: MigrationBackupRepository? = null,
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -138,7 +141,12 @@ fun NullCostAppShell(
                     loanRepository = loanRepository,
                 )
             }
-            composable(SETTINGS_ROUTE) { SettingsRoute(repository = categoryTagRepository) }
+            composable(SETTINGS_ROUTE) {
+                SettingsRoute(
+                    repository = categoryTagRepository,
+                    migrationBackupRepository = migrationBackupRepository,
+                )
+            }
         }
     }
 }

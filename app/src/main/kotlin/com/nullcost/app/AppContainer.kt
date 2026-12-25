@@ -5,6 +5,7 @@ import com.nullcost.core.database.DatabaseContract
 import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.NullCostDatabaseFactory
 import com.nullcost.core.storage.AndroidSafTreeGateway
+import com.nullcost.core.storage.MigrationBackupExporter
 import com.nullcost.core.storage.SafArtifactExporter
 import com.nullcost.core.storage.SafStorageManager
 import com.nullcost.core.storage.SafTreeGateway
@@ -17,7 +18,9 @@ import com.nullcost.feature.assets.LoanRepository
 import com.nullcost.feature.assets.SavingsPlanRepository
 import com.nullcost.feature.ledger.LedgerRepository
 import com.nullcost.feature.settings.CategoryTagRepository
+import com.nullcost.feature.settings.MigrationBackupRepository
 import com.nullcost.feature.stats.StatsRepository
+import java.io.File
 
 /**
  * Pure-Kotlin dependency injection container wired via constructor injection.
@@ -85,5 +88,19 @@ class AppContainer(
 
     val safArtifactExporter: SafArtifactExporter by lazy {
         SafArtifactExporter(storageManager = safStorageManager)
+    }
+
+    val migrationBackupExporter: MigrationBackupExporter by lazy {
+        MigrationBackupExporter(storageManager = safStorageManager)
+    }
+
+    val migrationBackupRepository: MigrationBackupRepository by lazy {
+        MigrationBackupRepository(
+            database = database,
+            backupExporter = migrationBackupExporter,
+            yearlyCsvExporter = yearlyCsvExporter,
+            safStorageManager = safStorageManager,
+            internalSnapshotDirProvider = { File(appContext.filesDir, "pre_restore_snapshots") },
+        )
     }
 }

@@ -1,5 +1,6 @@
 package com.nullcost.feature.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,18 +48,21 @@ const val SETTINGS_ROUTE: String = "settings"
 const val SETTINGS_HUB_TAG: String = "settings_hub_screen"
 const val SETTINGS_ENTRY_CATEGORIES_TAG: String = "settings_entry_categories"
 const val SETTINGS_ENTRY_TAGS_TAG: String = "settings_entry_tags"
+const val SETTINGS_ENTRY_BACKUP_TAG: String = "settings_entry_backup"
 const val SETTINGS_BACK_BUTTON_TAG: String = "settings_back_button"
 
 private enum class SettingsSection {
     HUB,
     CATEGORIES,
     TAGS,
+    DATA_BACKUP,
 }
 
 @Composable
 fun SettingsRoute(
     modifier: Modifier = Modifier,
     repository: CategoryTagRepository? = null,
+    migrationBackupRepository: MigrationBackupRepository? = null,
 ) {
     if (repository == null) {
         SettingsFallbackHub(modifier = modifier)
@@ -71,6 +76,10 @@ fun SettingsRoute(
     val snackbarHostState = remember { SnackbarHostState() }
     var currentSection by rememberSaveable { mutableStateOf(SettingsSection.HUB) }
 
+    BackHandler(enabled = currentSection != SettingsSection.HUB) {
+        currentSection = SettingsSection.HUB
+    }
+
     LaunchedEffect(uiState.feedbackMessage) {
         val message = uiState.feedbackMessage
         if (message != null) {
@@ -79,19 +88,46 @@ fun SettingsRoute(
         }
     }
 
+    SettingsSectionContent(
+        currentSection = currentSection,
+        uiState = uiState,
+        snackbarHostState = snackbarHostState,
+        viewModel = viewModel,
+        migrationBackupRepository = migrationBackupRepository,
+        onNavigateSection = { currentSection = it },
+        modifier = modifier,
+    )
+
+    SettingsManagementDialogs(
+        uiState = uiState,
+        viewModel = viewModel,
+    )
+}
+
+@Composable
+private fun SettingsSectionContent(
+    currentSection: SettingsSection,
+    uiState: CategoryTagUiState,
+    snackbarHostState: SnackbarHostState,
+    viewModel: CategoryTagManagementViewModel,
+    migrationBackupRepository: MigrationBackupRepository?,
+    onNavigateSection: (SettingsSection) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     when (currentSection) {
         SettingsSection.HUB -> SettingsHubScreen(
             uiState = uiState,
             snackbarHostState = snackbarHostState,
-            onOpenCategories = { currentSection = SettingsSection.CATEGORIES },
-            onOpenTags = { currentSection = SettingsSection.TAGS },
+            onOpenCategories = { onNavigateSection(SettingsSection.CATEGORIES) },
+            onOpenTags = { onNavigateSection(SettingsSection.TAGS) },
+            onOpenDataBackup = { onNavigateSection(SettingsSection.DATA_BACKUP) },
             modifier = modifier,
         )
 
         SettingsSection.CATEGORIES -> CategoryManagementScreen(
             uiState = uiState,
             snackbarHostState = snackbarHostState,
-            onBack = { currentSection = SettingsSection.HUB },
+            onBack = { onNavigateSection(SettingsSection.HUB) },
             onSelectType = viewModel::selectCategoryType,
             onAddCategory = { viewModel.openCategoryEditor(existing = null) },
             onEditCategory = { viewModel.openCategoryEditor(existing = it) },
@@ -104,7 +140,7 @@ fun SettingsRoute(
         SettingsSection.TAGS -> TagManagementScreen(
             uiState = uiState,
             snackbarHostState = snackbarHostState,
-            onBack = { currentSection = SettingsSection.HUB },
+            onBack = { onNavigateSection(SettingsSection.HUB) },
             onAddTag = { viewModel.openTagEditor(existing = null) },
             onEditTag = { viewModel.openTagEditor(existing = it) },
             onMoveTag = viewModel::moveTag,
@@ -112,12 +148,22 @@ fun SettingsRoute(
             onRestoreTag = viewModel::restoreTag,
             modifier = modifier,
         )
-    }
 
-    SettingsManagementDialogs(
-        uiState = uiState,
-        viewModel = viewModel,
-    )
+        SettingsSection.DATA_BACKUP -> {
+            if (migrationBackupRepository != null) {
+                DataBackupRoute(
+                    repository = migrationBackupRepository,
+                    onBack = { onNavigateSection(SettingsSection.HUB) },
+                    modifier = modifier,
+                )
+            } else {
+                DataBackupUnavailableScreen(
+                    onBack = { onNavigateSection(SettingsSection.HUB) },
+                    modifier = modifier,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -174,6 +220,7 @@ private fun SettingsHubScreen(
     snackbarHostState: SnackbarHostState,
     onOpenCategories: () -> Unit,
     onOpenTags: () -> Unit,
+    onOpenDataBackup: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = NullCostTheme.spacing
@@ -233,7 +280,34 @@ private fun SettingsHubScreen(
                 }
             }
 
+            SettingsDataMigrationSection(onOpenDataBackup = onOpenDataBackup)
+
             OfflinePrivacyBanner()
+        }
+    }
+}
+
+@Composable
+private fun SettingsDataMigrationSection(onOpenDataBackup: () -> Unit) {
+    val spacing = NullCostTheme.spacing
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+        Text(
+            text = "数据与迁移",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
+        ) {
+            SettingsEntryRow(
+                icon = Icons.Outlined.Backup,
+                title = "数据存储与迁移备份",
+                subtitle = "公开目录 SAF · 年度 CSV · 一键备份与全量恢复",
+                onClick = onOpenDataBackup,
+                modifier = Modifier.testTag(SETTINGS_ENTRY_BACKUP_TAG),
+            )
         }
     }
 }

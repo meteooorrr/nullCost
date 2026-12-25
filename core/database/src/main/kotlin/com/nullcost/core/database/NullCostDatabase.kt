@@ -5,6 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import com.nullcost.core.database.converter.NullCostTypeConverters
 import com.nullcost.core.database.dao.AccountDao
+import com.nullcost.core.database.dao.BackupRestoreDao
 import com.nullcost.core.database.dao.CategoryDao
 import com.nullcost.core.database.dao.CorrectionRuleDao
 import com.nullcost.core.database.dao.ImportBatchDao
@@ -65,4 +66,6 @@ abstract class NullCostDatabase : RoomDatabase() {
     abstract fun correctionRuleDao(): CorrectionRuleDao
 
     abstract fun importBatchDao(): ImportBatchDao
+
+    abstract fun backupRestoreDao(): BackupRestoreDao
 }
