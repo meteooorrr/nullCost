@@ -415,6 +415,6 @@ object StatsTrendChartCalculator {
     private fun BigInteger.coerceToLong(): Long = when {
         this > BigInteger.valueOf(Long.MAX_VALUE) -> Long.MAX_VALUE
         this < BigInteger.valueOf(Long.MIN_VALUE) -> Long.MIN_VALUE
-        else -> this.longValueExact()
+        else -> this.toLong()
     }
 }

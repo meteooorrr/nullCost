@@ -2,6 +2,7 @@ package com.nullcost.core.parser
 
 import com.nullcost.core.model.Money
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -113,7 +114,7 @@ object BillValueParsers {
             return null
         }
         val decimal = runCatching { BigDecimal(trimmed) }.getOrNull()
-        val serialDays = decimal?.let { runCatching { it.toBigInteger().longValueExact() }.getOrNull() }
+        val serialDays = decimal?.toBigInteger()?.toExactLongOrNull()
         val baseDate = serialDays?.let { resolveExcelSerialDate(it, usesDate1904) }
         val totalSeconds = if (decimal != null && baseDate != null) {
             runCatching {
@@ -282,3 +283,9 @@ object BillValueParsers {
     private fun strictFormatter(pattern: String): DateTimeFormatter =
         DateTimeFormatter.ofPattern(pattern).withResolverStyle(ResolverStyle.STRICT)
 }
+
+private val BILL_BIG_LONG_MIN: BigInteger = BigInteger.valueOf(Long.MIN_VALUE)
+private val BILL_BIG_LONG_MAX: BigInteger = BigInteger.valueOf(Long.MAX_VALUE)
+
+private fun BigInteger.toExactLongOrNull(): Long? =
+    if (this in BILL_BIG_LONG_MIN..BILL_BIG_LONG_MAX) toLong() else null

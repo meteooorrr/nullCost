@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import android.view.WindowManager
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import com.nullcost.core.database.NullCostDatabaseFactory
 import com.nullcost.core.model.AccountType
@@ -84,6 +86,7 @@ class AppContainerTest {
 
     @Test
     fun mainActivityLaunchesWithAppCompatThemeAndSyncsFlagSecure() {
+        val app = ApplicationProvider.getApplicationContext<NullCostApplication>()
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         try {
             val activity = controller.get()
@@ -99,8 +102,12 @@ class AppContainerTest {
                 activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE,
             )
             lockController.setFlagSecureEnabled(false)
+            shadowOf(Looper.getMainLooper()).idle()
         } finally {
             controller.pause().stop().destroy()
+            shadowOf(Looper.getMainLooper()).idle()
+            app.container.database.close()
+            shadowOf(Looper.getMainLooper()).idle()
         }
     }
 
@@ -534,106 +541,112 @@ class AppContainerTest {
             inMemoryDb.close()
         }
     }
+}
 
-    private suspend fun seedSavingsPlanIntegrationData(
-        container: AppContainer,
-        today: LocalDate,
-    ): Triple<Long, Long, Long> {
-        container.categoryTagRepository.ensureDefaultCategoriesSeeded()
-        val bankId = container.assetsRepository.createAccount(
-            AccountCreateDraft(
-                name = "工资储蓄卡",
-                type = AccountType.BANK_CARD,
-                initialBalance = Money.ofYuan(10_000L),
-            ),
-        )
-        val alipayId = container.assetsRepository.createAccount(
-            AccountCreateDraft(
-                name = "支付宝余额宝",
-                type = AccountType.ALIPAY,
-                initialBalance = Money.ofYuan(5_000L),
-            ),
-        )
-        val planId = container.savingsPlanRepository.createPlan(
-            SavingsPlanCreateDraft(
-                name = "年度旅行基金",
-                targetAmount = Money.ofYuan(25_000L),
-                targetDateEpochDay = today.plusMonths(5).toEpochDay(),
-                linkedAccountIds = listOf(bankId, alipayId),
-            ),
-        )
-        return Triple(bankId, alipayId, planId)
-    }
+private suspend fun seedSavingsPlanIntegrationData(
+    container: AppContainer,
+    today: LocalDate,
+): Triple<Long, Long, Long> {
+    container.categoryTagRepository.ensureDefaultCategoriesSeeded()
+    val bankId = container.assetsRepository.createAccount(
+        AccountCreateDraft(
+            name = "工资储蓄卡",
+            type = AccountType.BANK_CARD,
+            initialBalance = Money.ofYuan(10_000L),
+        ),
+    )
+    val alipayId = container.assetsRepository.createAccount(
+        AccountCreateDraft(
+            name = "支付宝余额宝",
+            type = AccountType.ALIPAY,
+            initialBalance = Money.ofYuan(5_000L),
+        ),
+    )
+    val planId = container.savingsPlanRepository.createPlan(
+        SavingsPlanCreateDraft(
+            name = "年度旅行基金",
+            targetAmount = Money.ofYuan(25_000L),
+            targetDateEpochDay = today.plusMonths(5).toEpochDay(),
+            linkedAccountIds = listOf(bankId, alipayId),
+        ),
+    )
+    return Triple(bankId, alipayId, planId)
+}
 
-    private suspend fun applySavingsPlanActivity(
-        container: AppContainer,
-        bankId: Long,
-        alipayId: Long,
-        today: LocalDate,
-    ) {
-        val expenseCategory = container.ledgerRepository
-            .observeActiveCategories(CategoryType.EXPENSE)
-            .first()
-            .first()
-        val incomeCategory = container.ledgerRepository
-            .observeActiveCategories(CategoryType.INCOME)
-            .first()
-            .first()
-        container.ledgerRepository.recordTransaction(
-            QuickTransactionDraft(
-                type = TransactionType.INCOME,
-                amount = Money.ofYuan(3_000L),
-                occurredAtEpochMillis = 1_780_272_000_000L,
-                localDateEpochDay = today.toEpochDay(),
-                categoryId = incomeCategory.id,
-                accountId = bankId,
-                note = "项目奖金",
-            ),
-        )
-        container.ledgerRepository.recordTransaction(
-            QuickTransactionDraft(
-                type = TransactionType.EXPENSE,
-                amount = Money.ofYuan(1_000L),
-                occurredAtEpochMillis = 1_780_275_600_000L,
-                localDateEpochDay = today.toEpochDay(),
-                categoryId = expenseCategory.id,
-                accountId = alipayId,
-                note = "机票定金",
-            ),
-        )
-        container.assetsRepository.calibrateAccountBalance(
-            BalanceCalibrationDraft(
-                accountId = alipayId,
-                targetBalance = Money.ofYuan(6_000L),
-                note = "收益对账",
-            ),
-        )
-    }
+private suspend fun applySavingsPlanActivity(
+    container: AppContainer,
+    bankId: Long,
+    alipayId: Long,
+    today: LocalDate,
+) {
+    val expenseCategory = container.ledgerRepository
+        .observeActiveCategories(CategoryType.EXPENSE)
+        .first()
+        .first()
+    val incomeCategory = container.ledgerRepository
+        .observeActiveCategories(CategoryType.INCOME)
+        .first()
+        .first()
+    container.ledgerRepository.recordTransaction(
+        QuickTransactionDraft(
+            type = TransactionType.INCOME,
+            amount = Money.ofYuan(3_000L),
+            occurredAtEpochMillis = 1_780_272_000_000L,
+            localDateEpochDay = today.toEpochDay(),
+            categoryId = incomeCategory.id,
+            accountId = bankId,
+            note = "项目奖金",
+        ),
+    )
+    container.ledgerRepository.recordTransaction(
+        QuickTransactionDraft(
+            type = TransactionType.EXPENSE,
+            amount = Money.ofYuan(1_000L),
+            occurredAtEpochMillis = 1_780_275_600_000L,
+            localDateEpochDay = today.toEpochDay(),
+            categoryId = expenseCategory.id,
+            accountId = alipayId,
+            note = "机票定金",
+        ),
+    )
+    container.assetsRepository.calibrateAccountBalance(
+        BalanceCalibrationDraft(
+            accountId = alipayId,
+            targetBalance = Money.ofYuan(6_000L),
+            note = "收益对账",
+        ),
+    )
+}
 
-    private suspend fun verifyCalibrationLedgerDisplayAndEdit(
-        container: AppContainer,
-        bankId: Long,
-        bankCalibration: BalanceCalibrationResult,
-    ) {
-        val editedBankAdjustment = container.ledgerRepository.updateTransaction(
-            transactionId = bankCalibration.transactionId,
-            draft = QuickTransactionDraft(
-                type = TransactionType.BALANCE_ADJUSTMENT,
-                amount = bankCalibration.delta,
-                occurredAtEpochMillis = bankCalibration.occurredAtEpochMillis,
-                localDateEpochDay = bankCalibration.localDateEpochDay,
-                accountId = bankId,
-                note = "月末储蓄盘点（已核对）",
-            ),
-        )
-        assertTrue(editedBankAdjustment.excludeFromStats)
-        assertEquals("月末储蓄盘点（已核对）", editedBankAdjustment.note)
+private suspend fun verifyCalibrationLedgerDisplayAndEdit(
+    container: AppContainer,
+    bankId: Long,
+    bankCalibration: BalanceCalibrationResult,
+) {
+    val editedBankAdjustment = container.ledgerRepository.updateTransaction(
+        transactionId = bankCalibration.transactionId,
+        draft = QuickTransactionDraft(
+            type = TransactionType.BALANCE_ADJUSTMENT,
+            amount = bankCalibration.delta,
+            occurredAtEpochMillis = bankCalibration.occurredAtEpochMillis,
+            localDateEpochDay = bankCalibration.localDateEpochDay,
+            accountId = bankId,
+            note = "月末储蓄盘点（已核对）",
+        ),
+    )
+    assertTrue(editedBankAdjustment.excludeFromStats)
+    assertEquals("月末储蓄盘点（已核对）", editedBankAdjustment.note)
 
-        val ledgerHomeVm = LedgerHomeViewModel(
-            repository = container.ledgerRepository,
-            clock = { bankCalibration.occurredAtEpochMillis },
-            zoneId = ZoneId.systemDefault(),
-        )
+    val viewModelStore = ViewModelStore()
+    try {
+        val ledgerHomeVm = ViewModelProvider(
+            viewModelStore,
+            LedgerHomeViewModel.factory(
+                repository = container.ledgerRepository,
+                clock = { bankCalibration.occurredAtEpochMillis },
+                zoneId = ZoneId.systemDefault(),
+            ),
+        )[LedgerHomeViewModel::class.java]
         repeat(50) {
             shadowOf(Looper.getMainLooper()).idle()
             val found = ledgerHomeVm.uiState.value.dayGroups
@@ -651,47 +664,50 @@ class AppContainerTest {
             .single { it.transaction.id == bankCalibration.transactionId }
         assertEquals("余额校准", rendered.excludedBadgeText)
         assertEquals("余额校准（不计入日常收支）", rendered.statsStatusLabel)
+    } finally {
+        viewModelStore.clear()
+        shadowOf(Looper.getMainLooper()).idle()
     }
+}
 
-    private suspend fun seedCalibrationAccounts(container: AppContainer): Pair<Long, Long> {
-        container.categoryTagRepository.ensureDefaultCategoriesSeeded()
-        val bankId = container.assetsRepository.createAccount(
-            AccountCreateDraft(
-                name = "招商储蓄卡",
-                type = AccountType.BANK_CARD,
-                initialBalance = Money.ofCents(200_000L),
-            ),
-        )
-        val cardId = container.assetsRepository.createAccount(
-            AccountCreateDraft(
-                name = "招行信用卡",
-                type = AccountType.CREDIT_CARD,
-                initialBalance = Money.ofCents(50_000L),
-            ),
-        )
-        return bankId to cardId
-    }
+private suspend fun seedCalibrationAccounts(container: AppContainer): Pair<Long, Long> {
+    container.categoryTagRepository.ensureDefaultCategoriesSeeded()
+    val bankId = container.assetsRepository.createAccount(
+        AccountCreateDraft(
+            name = "招商储蓄卡",
+            type = AccountType.BANK_CARD,
+            initialBalance = Money.ofCents(200_000L),
+        ),
+    )
+    val cardId = container.assetsRepository.createAccount(
+        AccountCreateDraft(
+            name = "招行信用卡",
+            type = AccountType.CREDIT_CARD,
+            initialBalance = Money.ofCents(50_000L),
+        ),
+    )
+    return bankId to cardId
+}
 
-    private suspend fun recordDailyExpense(
-        container: AppContainer,
-        bankId: Long,
-        occurredAt: Long,
-        epochDay: Long,
-    ) {
-        val expenseCategory = container.ledgerRepository
-            .observeActiveCategories(CategoryType.EXPENSE)
-            .first()
-            .first()
-        container.ledgerRepository.recordTransaction(
-            QuickTransactionDraft(
-                type = TransactionType.EXPENSE,
-                amount = Money.ofCents(15_000L),
-                occurredAtEpochMillis = occurredAt,
-                localDateEpochDay = epochDay,
-                categoryId = expenseCategory.id,
-                accountId = bankId,
-                note = "晚饭",
-            ),
-        )
-    }
+private suspend fun recordDailyExpense(
+    container: AppContainer,
+    bankId: Long,
+    occurredAt: Long,
+    epochDay: Long,
+) {
+    val expenseCategory = container.ledgerRepository
+        .observeActiveCategories(CategoryType.EXPENSE)
+        .first()
+        .first()
+    container.ledgerRepository.recordTransaction(
+        QuickTransactionDraft(
+            type = TransactionType.EXPENSE,
+            amount = Money.ofCents(15_000L),
+            occurredAtEpochMillis = occurredAt,
+            localDateEpochDay = epochDay,
+            categoryId = expenseCategory.id,
+            accountId = bankId,
+            note = "晚饭",
+        ),
+    )
 }

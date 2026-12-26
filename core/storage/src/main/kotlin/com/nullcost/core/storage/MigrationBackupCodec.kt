@@ -5,7 +5,6 @@ import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
 import java.security.MessageDigest
-import java.time.LocalDateTime
 import java.util.Locale
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
@@ -409,7 +408,8 @@ class MigrationBackupCodec(
 
     private fun writeZipEntry(zos: ZipOutputStream, name: String, bytes: ByteArray) {
         val entry = ZipEntry(name).apply {
-            timeLocal = DETERMINISTIC_ZIP_TIMESTAMP
+            // Use API 1+ setTime(Long) rather than Java 9 / Android API 35 setTimeLocal(LocalDateTime).
+            time = DETERMINISTIC_ZIP_EPOCH_MILLIS
         }
         zos.putNextEntry(entry)
         zos.write(bytes)
@@ -436,7 +436,7 @@ class MigrationBackupCodec(
         private const val STREAM_BUFFER_SIZE: Int = 8192
         private const val BYTES_PER_MIB: Int = 1024 * 1024
         private const val SHA256_HEX_LENGTH: Int = 64
-        private val DETERMINISTIC_ZIP_TIMESTAMP: LocalDateTime = LocalDateTime.of(2020, 1, 1, 0, 0, 0)
+        private const val DETERMINISTIC_ZIP_EPOCH_MILLIS: Long = 1_577_836_800_000L // 2020-01-01T00:00:00Z
         private val SUPPORTED_FORMAT_RANGE: IntRange =
             MigrationBackupContract.SUPPORTED_MIN_FORMAT_VERSION..MigrationBackupContract.SUPPORTED_MAX_FORMAT_VERSION
         private val ALLOWED_ENTRY_NAMES: Set<String> = setOf(

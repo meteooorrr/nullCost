@@ -245,7 +245,7 @@ internal object OcrReceiptFieldExtractor {
                 !line.contains("可用额度") &&
                 findLeadingLabel(line) == null &&
                 STANDALONE_PAYMENT_METHODS.any { line.contains(it) }
-        }
+        }?.let(::stripPaymentMethodLabelPrefix)
     }
 
     private fun recordKeyValueAt(
@@ -395,3 +395,20 @@ private fun normalizeChineseDateSeparators(text: String): String = text
 
 private fun strictOcrFormatter(pattern: String): DateTimeFormatter =
     DateTimeFormatter.ofPattern(pattern).withResolverStyle(ResolverStyle.STRICT)
+
+private val OCR_PAYMENT_METHOD_LABELS = listOf(
+    "支付方式",
+    "付款方式",
+    "收款方式",
+    "退款方式",
+    "退款去向",
+    "退回至",
+    "入账方式",
+)
+
+private fun stripPaymentMethodLabelPrefix(raw: String): String {
+    val matchedLabel = OCR_PAYMENT_METHOD_LABELS.firstOrNull { label -> raw.startsWith(label) }
+        ?: return raw
+    val stripped = raw.substring(matchedLabel.length).trimStart(' ', ':', '：', '\t')
+    return stripped.ifEmpty { raw }
+}

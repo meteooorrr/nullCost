@@ -46,16 +46,19 @@ import com.nullcost.feature.settings.pinDigitKeyTag
 import com.nullcost.feature.stats.STATS_SCREEN_TAG
 import java.time.YearMonth
 import java.time.ZoneId
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -63,12 +66,27 @@ import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class NullCostAppShellTest {
-    @get:Rule
-    val composeRule = createComposeRule()
+    private val composeRule = createComposeRule()
 
     private lateinit var database: NullCostDatabase
     private lateinit var container: AppContainer
     private lateinit var lockController: PrivacyLockController
+
+    private val databaseCleanupRule = object : ExternalResource() {
+        override fun after() {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (::database.isInitialized) {
+                val latch = CountDownLatch(1)
+                database.transactionExecutor.execute { latch.countDown() }
+                latch.await(1L, TimeUnit.SECONDS)
+                database.close()
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @get:Rule
+    val ruleChain: RuleChain = RuleChain.outerRule(databaseCleanupRule).around(composeRule)
 
     @Before
     fun setUp() {
@@ -87,17 +105,15 @@ class NullCostAppShellTest {
         )
     }
 
-    @After
-    fun tearDown() {
-        database.close()
-    }
-
     @Test
     fun bottomNavigationNavigatesAcrossAllFourDestinationsCleanly() {
         mountAppShellWithLockGate()
 
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(LEDGER_HOME_SCREEN_TAG).assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = UI_WAIT_TIMEOUT_MS) {
+            runBlocking { database.categoryDao().count() > 0 }
+        }
 
         composeRule.onNode(bottomNavItemMatcher("统计")).performClick()
         composeRule.waitForIdle()
@@ -114,6 +130,9 @@ class NullCostAppShellTest {
         composeRule.onNode(bottomNavItemMatcher("记账")).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(LEDGER_HOME_SCREEN_TAG).assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = UI_WAIT_TIMEOUT_MS) {
+            runBlocking { database.categoryDao().count() > 0 }
+        }
     }
 
     @Test
@@ -207,6 +226,9 @@ class NullCostAppShellTest {
         assertFalse(lockController.state.value.isLocked)
         assertEquals(0, composeRule.onAllNodesWithTag(PRIVACY_LOCK_OVERLAY_TAG).fetchSemanticsNodes().size)
         composeRule.onNodeWithTag(LEDGER_HOME_SCREEN_TAG).assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = UI_WAIT_TIMEOUT_MS) {
+            runBlocking { database.categoryDao().count() > 0 }
+        }
         composeRule.onNode(bottomNavItemMatcher("统计")).assertIsDisplayed()
     }
 
@@ -241,7 +263,9 @@ class NullCostAppShellTest {
             }
             appLock.setFlagSecureEnabled(false)
             activityController.pause().stop().destroy()
+            shadowOf(Looper.getMainLooper()).idle()
             app.container.database.close()
+            shadowOf(Looper.getMainLooper()).idle()
         }
     }
 

@@ -617,4 +617,20 @@ class OcrReceiptParserTest {
         assertEquals(LocalDateTime.of(2025, 12, 30, 22, 15, 0), result.occurredAt)
         assertEquals(LocalDate.of(2025, 12, 30), result.localDate)
     }
+
+    @Test
+    fun stripsMergedPaymentMethodLabelPrefixWhenOcrDropsWhitespace() {
+        val ocr = """
+            星巴克咖啡
+            -38.50
+            当前状态 支付成功
+            支付时间 2026-12-26 09:15:30
+            商品 拿铁咖啡
+            支付方式招商银行信用卡(1234)
+        """.trimIndent()
+
+        val result = requireNotNull(parser.parse(ocr, referenceDate))
+        assertEquals("招商银行信用卡(1234)", result.paymentMethod)
+        assertEquals(AccountType.CREDIT_CARD, result.accountTypeHint)
+    }
 }

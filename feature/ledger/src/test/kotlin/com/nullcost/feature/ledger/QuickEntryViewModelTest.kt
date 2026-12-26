@@ -364,4 +364,25 @@ class QuickEntryViewModelTest {
         val transferState = awaitState { it.selectedType == QuickEntryType.TRANSFER }
         assertFalse(transferState.excludeFromStats)
     }
+
+    @Test
+    fun switchingToDebtRepaymentClearsNonLiabilityTargetButKeepsLiabilityTarget() = runBlocking {
+        awaitState { it.activeAccounts.size == 3 }
+
+        viewModel.selectType(QuickEntryType.TRANSFER)
+        viewModel.onSelectSourceAccount(bankId)
+        viewModel.onSelectTargetAccount(wechatId)
+        awaitState { it.targetAccountId == wechatId }
+
+        viewModel.selectType(QuickEntryType.DEBT_REPAYMENT)
+        val cleared = awaitState { it.selectedType == QuickEntryType.DEBT_REPAYMENT }
+        assertEquals(bankId, cleared.sourceAccountId)
+        assertNull(cleared.targetAccountId)
+
+        viewModel.onSelectTargetAccount(huabeiId)
+        viewModel.selectType(QuickEntryType.TRANSFER)
+        viewModel.selectType(QuickEntryType.DEBT_REPAYMENT)
+        val retained = awaitState { it.selectedType == QuickEntryType.DEBT_REPAYMENT }
+        assertEquals(huabeiId, retained.targetAccountId)
+    }
 }

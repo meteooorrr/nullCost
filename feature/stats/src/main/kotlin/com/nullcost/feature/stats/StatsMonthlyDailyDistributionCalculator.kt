@@ -446,5 +446,5 @@ private fun formatDateKey(date: LocalDate): String =
 private fun BigInteger.coerceToLong(): Long = when {
     this > BigInteger.valueOf(Long.MAX_VALUE) -> Long.MAX_VALUE
     this < BigInteger.valueOf(Long.MIN_VALUE) -> Long.MIN_VALUE
-    else -> longValueExact()
+    else -> toLong()
 }

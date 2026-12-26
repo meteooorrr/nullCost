@@ -81,13 +81,19 @@ class QuickEntryViewModel(
     )
 
     fun selectType(type: QuickEntryType) {
+        val activeAccounts = uiState.value.activeAccounts
         draftState.update { state ->
             if (state.selectedType == type) {
                 state
             } else {
+                val clearedNonLiabilityTarget =
+                    type == QuickEntryType.DEBT_REPAYMENT &&
+                        state.targetAccountId != null &&
+                        activeAccounts.firstOrNull { it.id == state.targetAccountId }?.isLiability == false
                 state.copy(
                     selectedType = type,
                     selectedCategoryId = null,
+                    targetAccountId = if (clearedNonLiabilityTarget) null else state.targetAccountId,
                     excludeFromStats = if (type.usesCategoryGrid) state.excludeFromStats else false,
                     errorMessage = null,
                 )

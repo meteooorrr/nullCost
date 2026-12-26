@@ -415,7 +415,7 @@ object StatsCategoryBreakdownCalculator {
                 index = idx,
                 key = indexKey(row.categoryId),
                 totalCents = row.totalCents,
-                floorTenths = divRem[0].longValueExact(),
+                floorTenths = divRem[0].toLong(),
                 remainder = divRem[1],
             )
         }
@@ -532,6 +532,6 @@ object StatsCategoryBreakdownCalculator {
     private fun BigInteger.coerceToLong(): Long = when {
         this > BigInteger.valueOf(Long.MAX_VALUE) -> Long.MAX_VALUE
         this < BigInteger.valueOf(Long.MIN_VALUE) -> Long.MIN_VALUE
-        else -> longValueExact()
+        else -> toLong()
     }
 }

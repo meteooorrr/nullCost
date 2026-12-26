@@ -36,6 +36,17 @@ class MigrationBackupCodecTest {
         // Canonicalization guarantees byte-for-byte deterministic ZIP regardless of input list order.
         assertArrayEquals(firstBytes, secondBytes)
 
+        // Verify API 1+ ZipEntry.setTime wrote valid deterministic timestamps on every entry.
+        java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(firstBytes)).use { zis ->
+            var seenEntries = 0
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                assertTrue("Expected positive deterministic ZipEntry time for ${entry.name}", entry.time > 0L)
+                seenEntries++
+            }
+            assertEquals(2, seenEntries)
+        }
+
         val result = codec.decodeAndVerify(firstBytes)
         assertTrue("Expected Valid result, got $result", result is MigrationBackupReadResult.Valid)
         val valid = result as MigrationBackupReadResult.Valid

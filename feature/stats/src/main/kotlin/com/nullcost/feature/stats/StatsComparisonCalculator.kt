@@ -207,7 +207,7 @@ object StatsComparisonCalculator {
         val baselineBig = BigInteger.valueOf(baseline.cents)
         val diffBig = currentBig.subtract(baselineBig)
         val deltaMoney = if (diffBig in BIG_LONG_MIN..BIG_LONG_MAX) {
-            Money.ofCents(diffBig.longValueExact())
+            Money.ofCents(diffBig.toLong())
         } else {
             null
         }
@@ -340,7 +340,7 @@ object StatsComparisonCalculator {
                     isTinyNonZero = true,
                 )
 
-                else -> PercentResult(tenths = rounded.longValueExact())
+                else -> PercentResult(tenths = rounded.toLong())
             }
         }
     }
