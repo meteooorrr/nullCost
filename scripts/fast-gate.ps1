@@ -7,7 +7,8 @@ Writes full logs to .harness/logs/ and prints concise structured feedback.
 param(
     [string]$Module = "",
     [switch]$SkipStatic,
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    [switch]$NoDaemon
 )
 
 $ErrorActionPreference = "Stop"
@@ -96,7 +97,11 @@ try {
 
     # Stage 2: Gradle execution
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    $gradleArgs = @("--console=plain", "--warning-mode=summary") + $tasks.ToArray()
+    $gradleArgs = @("--console=plain", "--warning-mode=summary")
+    if ($NoDaemon) {
+        $gradleArgs += "--no-daemon"
+    }
+    $gradleArgs += $tasks.ToArray()
     Add-Content -Path $logFile -Value "`n=== GRADLE: gradlew.bat $($gradleArgs -join ' ') ==="
     $oldPref = $ErrorActionPreference
     $ErrorActionPreference = "Continue"

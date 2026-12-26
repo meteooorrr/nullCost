@@ -1,11 +1,13 @@
 #!/usr/bin/env sh
 # Full fast-gate verification before push.
+# Use -NoDaemon so Gradle does not leave a background daemon holding inherited
+# stdout/stderr pipe handles open (which causes GUI Git clients to hang on sync/push).
 set -eu
 
 if command -v pwsh.exe >/dev/null 2>&1; then
-    pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "./scripts/fast-gate.ps1"
+    pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "./scripts/fast-gate.ps1" -NoDaemon
 elif command -v pwsh >/dev/null 2>&1; then
-    pwsh -NoProfile -ExecutionPolicy Bypass -File "./scripts/fast-gate.ps1"
+    pwsh -NoProfile -ExecutionPolicy Bypass -File "./scripts/fast-gate.ps1" -NoDaemon
 else
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "./scripts/fast-gate.ps1"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "./scripts/fast-gate.ps1" -NoDaemon
 fi
