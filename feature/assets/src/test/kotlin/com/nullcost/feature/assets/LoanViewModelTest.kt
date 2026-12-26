@@ -224,15 +224,27 @@ class LoanViewModelTest {
         assertEquals("该借支已结清，已关闭核销窗口", reconciled.statusMessage)
 
         // Soft-delete via confirmSoftDelete
+        val beforeDeleteStatusId = reconciled.statusMessageId
         vm.requestSoftDelete(reconciled.settledLoans.single().loan)
         vm.confirmSoftDelete()
-        val afterDelete = awaitState(vm) { it.settledLoans.isEmpty() && it.deletedLoans.size == 1 }
+        val afterDelete = awaitState(vm) {
+            it.settledLoans.isEmpty() &&
+                it.deletedLoans.size == 1 &&
+                it.statusMessageId > beforeDeleteStatusId &&
+                it.statusMessage != null
+        }
         assertEquals(Money.ofYuan(2_000L), assetsRepository.getAccountById(bankId)!!.balance)
         assertNotNull(afterDelete.statusMessage)
 
         // Restore brings it back into settledLoans
+        val beforeRestoreStatusId = afterDelete.statusMessageId
         vm.restoreLoan(afterDelete.deletedLoans.single().loan)
-        val afterRestore = awaitState(vm) { it.deletedLoans.isEmpty() && it.settledLoans.size == 1 }
+        val afterRestore = awaitState(vm) {
+            it.deletedLoans.isEmpty() &&
+                it.settledLoans.size == 1 &&
+                it.statusMessageId > beforeRestoreStatusId &&
+                it.statusMessage != null
+        }
         assertEquals(Money.ofYuan(2_000L), assetsRepository.getAccountById(bankId)!!.balance)
 
         // Selective status message clearing preserves newer ids
@@ -240,7 +252,8 @@ class LoanViewModelTest {
         vm.clearStatusMessage(expectedId = latestId - 1L)
         assertNotNull(vm.uiState.value.statusMessage)
         vm.clearStatusMessage(expectedId = latestId)
-        assertNull(vm.uiState.value.statusMessage)
+        val afterClear = awaitState(vm) { it.statusMessage == null }
+        assertNull(afterClear.statusMessage)
     }
 
     @Test

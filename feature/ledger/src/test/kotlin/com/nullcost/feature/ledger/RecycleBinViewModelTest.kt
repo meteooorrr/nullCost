@@ -146,7 +146,9 @@ class RecycleBinViewModelTest {
         awaitHome { it.inspectedTransaction?.transaction?.id == exp1Id }
         homeViewModel.softDeleteTransaction(exp1Id)
 
-        val afterDelete = awaitHome { it.totalTransactionCount == 2 && it.deletedTransactionCount == 1 }
+        val afterDelete = awaitHome {
+            it.totalTransactionCount == 2 && it.deletedTransactionCount == 1 && it.statusMessage != null
+        }
         assertNull(afterDelete.inspectedTransaction)
         assertEquals(Money.ofCents(7_000L), afterDelete.monthlySummary.totalExpense)
         assertEquals("已移入回收站，可在回收站随时恢复", afterDelete.statusMessage)
@@ -154,6 +156,7 @@ class RecycleBinViewModelTest {
 
         // Attempting to soft-delete exp2 (which has active refund) fails cleanly and surfaces clear error
         homeViewModel.clearStatusMessage()
+        awaitHome { it.statusMessage == null }
         homeViewModel.openTransactionDetail(exp2Id)
         awaitHome { it.inspectedTransaction?.transaction?.id == exp2Id }
         homeViewModel.softDeleteTransaction(exp2Id)
@@ -216,6 +219,7 @@ class RecycleBinViewModelTest {
 
         // Step 1: requestPurge opens confirmation dialog WITHOUT deleting from DB
         recycleBinViewModel.clearStatusMessage()
+        awaitBin { it.statusMessage == null }
         recycleBinViewModel.requestPurge(tx2Id)
         val pendingState = awaitBin { it.pendingPurgeItem?.transaction?.id == tx2Id }
         assertNotNull(pendingState.pendingPurgeItem)

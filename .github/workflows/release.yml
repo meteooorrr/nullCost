@@ -16,6 +16,11 @@ on:
         required: false
         type: boolean
         default: false
+      skip_tests:
+        description: 'Skip unit tests for fast signing dry-run (manual dispatch only; tag pushes always run full tests)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -80,10 +85,12 @@ jobs:
         run: ./scripts/check-guards.ps1
 
       - name: Run full fast-gate checks (ktlint, detekt, unit & Robolectric tests)
+        if: github.event_name == 'push' || inputs.skip_tests != true
         shell: bash
         run: |
           chmod +x ./gradlew
-          ./gradlew --console=plain --no-daemon \
+          ./gradlew --console=plain --max-workers="$(nproc)" \
+            -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
             ktlintCheck detekt \
             :core:model:test \
             :core:parser:test \
@@ -125,7 +132,11 @@ jobs:
           NULLCOST_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           NULLCOST_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           NULLCOST_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew --console=plain --no-daemon :app:assembleRelease
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --console=plain --max-workers="$(nproc)" \
+            -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+            :app:assembleRelease
 
       - name: Audit APK (zero network, package, version, ABIs, signature) & generate SHA256SUMS
         shell: bash

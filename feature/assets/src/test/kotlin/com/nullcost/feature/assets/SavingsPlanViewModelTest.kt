@@ -391,7 +391,9 @@ class SavingsPlanViewModelTest {
         val firstId = firstStatus.statusMessageId
 
         vm.restorePlan(firstStatus.archivedPlans.single { it.plan.id == planId }.plan)
-        val secondStatus = awaitState(vm) { it.statusMessageId > firstId }
+        val secondStatus = awaitState(vm) {
+            it.statusMessageId > firstId && it.statusMessage != null && it.activePlans.size == 1
+        }
         val secondId = secondStatus.statusMessageId
         val secondMessage = secondStatus.statusMessage
 
@@ -401,6 +403,7 @@ class SavingsPlanViewModelTest {
 
         // Clearing matching secondId clears it cleanly
         vm.clearStatusMessage(expectedId = secondId)
-        assertNull(vm.uiState.value.statusMessage)
+        val cleared = awaitState(vm) { it.statusMessage == null }
+        assertNull(cleared.statusMessage)
     }
 }
