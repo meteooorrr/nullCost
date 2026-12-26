@@ -24,15 +24,16 @@ function Add-CheckResult {
 
 function Get-SourceFiles {
     param([string[]]$Extensions, [string]$SubPathFilter = "")
-    $excludeDirs = @("\.git\", "\.gradle\", "\build\", "\.harness\", "\.idea\")
+    $excludeDirs = @("/.git/", "/.gradle/", "/build/", "/.harness/", "/.idea/")
+    $normalizedFilter = if ($SubPathFilter) { $SubPathFilter.Replace('\', '/') } else { "" }
     Get-ChildItem -Path $repoRoot -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
-        $full = $_.FullName
+        $norm = $_.FullName.Replace('\', '/')
         $extOk = $Extensions -contains $_.Extension.ToLowerInvariant()
         if (-not $extOk) { return $false }
         foreach ($ex in $excludeDirs) {
-            if ($full -like "*$ex*") { return $false }
+            if ($norm -like "*$ex*") { return $false }
         }
-        if ($SubPathFilter -and ($full -notlike "*$SubPathFilter*")) { return $false }
+        if ($normalizedFilter -and ($norm -notlike "*$normalizedFilter*")) { return $false }
         return $true
     }
 }
@@ -94,7 +95,7 @@ Add-CheckResult -Name "No-Destructive-Migration" -CheckErrors $roomErrors.ToArra
 
 # 3. Integer money guard (no Float/Double for monetary identifiers in src/main)
 $moneyErrors = [System.Collections.Generic.List[string]]::new()
-$mainKtFiles = $ktFiles | Where-Object { $_.FullName -like "*\src\main\*" }
+$mainKtFiles = $ktFiles | Where-Object { $_.FullName.Replace('\', '/') -like "*/src/main/*" }
 $moneyRegex = '(?i)\b(amount|price|balance|money|income|expense|cost|cents|fee|creditLimit|targetAmount|principal|repayment)\w*\s*:\s*(Float|Double)\b'
 foreach ($kf in $mainKtFiles) {
     $lines = Get-Content -Path $kf.FullName
@@ -147,13 +148,13 @@ $moduleRules = @{
     ":app"             = @{ Allowed = @(":core:model", ":core:database", ":core:storage", ":core:parser", ":core:ui", ":feature:ledger", ":feature:stats", ":feature:assets", ":feature:settings"); ForbidAndroid = $false }
 }
 foreach ($mod in $moduleRules.Keys) {
-    $relDir = $mod.TrimStart(':').Replace(':', '\')
+    $relDir = $mod.TrimStart(':').Replace(':', [System.IO.Path]::DirectorySeparatorChar)
     $gradleFile = Join-Path $repoRoot (Join-Path $relDir "build.gradle.kts")
     if (-not (Test-Path $gradleFile)) { continue }
     $content = Get-Content -Path $gradleFile -Raw
     $rule = $moduleRules[$mod]
     if ($rule.ForbidAndroid -and ($content -match 'com\.android\.|android\.library|android\.application')) {
-        $dagErrors.Add("$mod must remain pure JVM (Android plugin detected in $relDir\build.gradle.kts)")
+        $dagErrors.Add("$mod must remain pure JVM (Android plugin detected in $($relDir.Replace('\', '/'))/build.gradle.kts)")
     }
     $matches = [regex]::Matches($content, 'project\("(:[^"]+)"\)')
     foreach ($m in $matches) {

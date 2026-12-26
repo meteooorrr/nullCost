@@ -7,10 +7,10 @@
 | 组件 | 文件/目录 | 职责 |
 | --- | --- | --- |
 | **I (Instructions)** | `AGENTS.md` + `.githooks/` + `scripts/check-guards.ps1` | 100~150 行根约束 + 不可绕过的自动化红线拦截 |
-| **T (Tools)** | `scripts/adb-safe.ps1`, `scripts/verify-device.ps1`, `scripts/setup-emulator.ps1`, `scripts/start-emulator.ps1` | JDK 17、Android SDK 35、白名单 ADB、一键真机验证、按需 `aosp_atd` 仿真器安装与窗口/无头启动 |
-| **E (Environment)** | `scripts/env.ps1`, `gradle.properties` | 统一环境变量（全落 `E:\Android\`）、可选镜像开关、日志目录 `.harness/logs/` |
-| **S (Status)** | 各子模块 `AGENTS.md`、`PROGRESS.md`、`docs/` | 模块不变契约 + 跨 Session 进度 + 架构/数据文档 |
-| **F (Feedback)** | `scripts/fast-gate.ps1`, `scripts/slow-gate.ps1` | 快慢双门禁 + 结构化精简摘要 + 详细日志落盘 |
+| **T (Tools)** | `scripts/adb-safe.ps1`, `scripts/verify-device.ps1`, `scripts/setup-emulator.ps1`, `scripts/start-emulator.ps1`, `scripts/init-release-keystore.ps1` | JDK 17、Android SDK 35、白名单 ADB、一键真机验证、按需 `aosp_atd` 仿真器与仓库外正式签名密钥初始化 |
+| **E (Environment)** | `scripts/env.ps1`, `gradle.properties` | 统一环境变量（Windows 全落 `E:\Android\`；兼容 Linux GitHub Actions Runner）、可选镜像开关、日志目录 `.harness/logs/` |
+| **S (Status)** | 各子模块 `AGENTS.md`、`PROGRESS.md`、`docs/`（含 `docs/RELEASE_GUIDE.md`） | 模块不变契约 + 跨 Session 进度 + 架构/数据/发布 SOP 文档 |
+| **F (Feedback)** | `scripts/fast-gate.ps1`, `scripts/slow-gate.ps1`, `scripts/verify-release-apk.ps1`, `.github/workflows/release.yml` | 快门禁 + 慢门禁 + Release 审计门禁 + 云端自动发布流水线（日志统一落盘 `.harness/logs/`） |
 | **Cold Start & Queue** | `init.ps1` / `init.sh`, `feature_list.json` | `<2s` 只读冷启动 + 原子化 One-by-One 任务闭环 |
 
 ## 2. 标准单次 Session 工作流（One-by-One）
@@ -108,3 +108,17 @@ pwsh -File ./scripts/setup-hooks.ps1
 - `commit-msg`：强校验 `<type>(<scope>): [<ID>] <summary>` 格式。
 - `pre-commit`：秒级执行 `check-guards.ps1` 与敏感密钥文件防提交检查。
 - `pre-push`：执行全量 `fast-gate.ps1`。
+
+## 7. Release 发布门禁与版本迭代规范
+
+完整操作步骤与零基础 Secrets 配置见 [`docs/RELEASE_GUIDE.md`](./RELEASE_GUIDE.md)。所有正式包与内测包（`beta` / `rc`）发布均遵循以下可复用闭环：
+
+1. **单密钥终身制与隔离**：正式包与内测包统一使用仓库外 `E:\Android\signing\nullcost-release.jks` 签名（包名 `com.nullcost.app`），与 `com.nullcost.app.debug` 物理隔离；绝不提交密钥或 `keystore.properties`。
+2. **版本演进与 Tag 对齐**：`app/build.gradle.kts` 中的 `versionCode` 必须严格单调递增，Git Tag 必须严格等于 `v<versionName>`（如 `v1.0.0-beta.1` → `v1.0.0-beta.2` → `v1.0.0`）。
+3. **Release 审计门禁（`scripts/verify-release-apk.ps1`）**：
+   - 本地与 CI 均校验：Tag 与 `versionName` 一致 → R8 混淆与资源压缩通过 → `aapt2` 验证 `package=com.nullcost.app` 且零网络权限 → ZIP 校验仅含真机架构（`arm64-v8a`、`armeabi-v7a`，无 `x86`/`x86_64`）→ `apksigner` 验签 → 生成 `SHA256SUMS.txt`；日志统一写入 `.harness/logs/release-gate-*.log`。
+   - 无本地密钥时可传 `-AllowUnsigned` 执行 R8 预检。
+4. **首次及大改 R8 真机烟测**：首次启用 R8 或变更序列化/Room/ML Kit 依赖时，必须先将本地签名后的 Release APK 安装到实体手机验证核心流程（记账、截图 OCR、备份恢复、隐私锁），再推送 Tag。
+5. **CI 自动发布（`.github/workflows/release.yml`）**：
+   - 推送 `v*.*.*` Tag 自动复用跨平台 `scripts/check-guards.ps1` 与全量快门禁、从 4 个 Secrets 还原密钥签发 Release APK、上传 90 天 R8 `mapping.txt` Artifact，并创建 GitHub Release。
+   - Tag 含 `-`（如 `-beta.1`、`-rc.1`）自动标记为 **Pre-release**，正式 Tag 自动设为 **Latest**；发布说明优先读取 `docs/releases/<tag>.md`，缺省回退 GitHub 自动生成变更列表。

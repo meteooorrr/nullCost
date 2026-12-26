@@ -1,8 +1,44 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+val keystoreProperties =
+    Properties().apply {
+        val propertiesFile = rootProject.file("keystore.properties")
+        if (propertiesFile.exists()) {
+            propertiesFile.inputStream().use(::load)
+        }
+    }
+
+fun resolveSigningValue(
+    propertyKey: String,
+    envKey: String,
+): String? =
+    keystoreProperties
+        .getProperty(propertyKey)
+        ?.takeIf { it.isNotBlank() }
+        ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFilePath = resolveSigningValue("storeFile", "NULLCOST_KEYSTORE_PATH")
+val releaseStorePassword = resolveSigningValue("storePassword", "NULLCOST_STORE_PASSWORD")
+val releaseKeyAlias = resolveSigningValue("keyAlias", "NULLCOST_KEY_ALIAS")
+val releaseKeyPassword = resolveSigningValue("keyPassword", "NULLCOST_KEY_PASSWORD")
+val releaseStoreFile =
+    releaseStoreFilePath?.let { path ->
+        file(path).let { candidate ->
+            if (candidate.isAbsolute) candidate else rootProject.file(path)
+        }
+    }
+val hasReleaseSigning =
+    releaseStoreFile != null &&
+        releaseStoreFile.exists() &&
+        releaseStorePassword != null &&
+        releaseKeyAlias != null &&
+        releaseKeyPassword != null
 
 android {
     namespace = "com.nullcost.app"
@@ -13,7 +49,18 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = "1.0.0-beta.1"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -24,6 +71,10 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.findByName("release")
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

@@ -9,7 +9,8 @@
 
 **100% 纯离线 Android 个人收支与资产记账应用——零摩擦记录、整数分精确对账、数据完全归你所有。**
 
-[![Version](https://img.shields.io/badge/version-v1.0.0-blue.svg)](app/build.gradle.kts)
+[![Version](https://img.shields.io/badge/version-v1.0.0--beta.1-blue.svg)](https://github.com/meteooorrr/nullCost/releases)
+[![Download](https://img.shields.io/badge/download-APK%20(Releases)-2ea44f.svg?logo=android&logoColor=white)](https://github.com/meteooorrr/nullCost/releases)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--35)-3DDC84.svg?logo=android&logoColor=white)](app/build.gradle.kts)
 [![Offline](https://img.shields.io/badge/network-100%25%20离线%20(零网络权限)-success.svg)](app/src/main/AndroidManifest.xml)
 [![Stack](https://img.shields.io/badge/Kotlin%202.0-Jetpack%20Compose%20%7C%20Material%203-7F52FF.svg?logo=kotlin&logoColor=white)](gradle/libs.versions.toml)
@@ -22,7 +23,13 @@
 
 **nullCost** 是一款隐私优先、严格纯离线的原生 Android 个人记账与资产管理应用，基于 Kotlin 与 Jetpack Compose（Material 3）构建。应用**零网络权限**、**零统计埋点/广告/云同步**，全链路采用 `Long` 整数分（`Money`）避免任何浮点对账误差，并将导出文件规范透明地保存在本地 `Documents/NullCost/` 目录中。
 
-> **当前进度**：**V1（`1.0.0`）已全部收官——全部 `31 / 31` 项规划功能已落地并验收通过**（覆盖纯 JVM 单测、Robolectric Compose UI 测试、静态隐私与架构守卫、APK 零网络权限双检、Android 35 仿真器全流程巡检及 Android 14 物理真机端到端实测）。
+> **当前进度**：**V1（`1.0.0`）全部 `31 / 31` 项规划功能已落地并验收通过**（覆盖纯 JVM 单测、Robolectric Compose UI 测试、静态隐私与架构守卫、APK 零网络权限双检、Android 35 仿真器全流程巡检及 Android 14 物理真机端到端实测），当前进入公开内测 **`v1.0.0-beta.1`** 阶段。
+
+## 下载安装（内测版）
+
+- **APK 下载入口**：前往 [GitHub Releases](https://github.com/meteooorrr/nullCost/releases) 下载对应版本的 `nullCost-v1.0.0-beta.1.apk`（附带 `SHA256SUMS.txt` 校验文件；内测阶段为 Pre-release，转正发布 `v1.0.0` 后将启用 `/releases/latest` 直达链接）。
+- **兼容与安全**：支持 Android 8.0+（`arm64-v8a` / `armeabi-v7a`），包名 `com.nullcost.app`，零网络权限；后续 `beta.2` 与正式版 `v1.0.0` 沿用同一签名密钥，直接覆盖安装即可无损保留全部数据。
+- **安装提示**：首次侧载安装请按系统提示允许“安装未知来源应用”，建议开启后在「设置 → 数据与备份」绑定 `Documents/NullCost/`。
 
 ## 界面演示
 
@@ -208,7 +215,10 @@ pwsh -File ./scripts/slow-gate.ps1 -ApkOnly
 # 完整慢门禁：构建 + APK 审计 + 安全 ADB 安装、冷启动与日志/权限巡检
 pwsh -File ./scripts/slow-gate.ps1
 
-# 标准 Gradle 构建（产物位于 app/build/outputs/apk/debug/app-debug.apk）
+# 构建 Release APK（R8 压缩 + 零网络权限/ABI/签名审计 + SHA256SUMS.txt）
+pwsh -File ./scripts/verify-release-apk.ps1
+
+# 标准 Gradle 构建（Debug APK 产物位于 app/build/outputs/apk/debug/app-debug.apk）
 ./gradlew :app:assembleDebug
 ```
 
@@ -232,6 +242,7 @@ pwsh -File ./scripts/start-emulator.ps1 -Build -InstallAndLaunch
 - [docs/ENV_SETUP.md](docs/ENV_SETUP.md) — Windows 轻量 Android 命令行开发环境配置指南
 - [docs/HARNESS.md](docs/HARNESS.md) — 快慢门禁流水线、静态守卫与工程协作流程
 - [docs/REAL_DEVICE_VERIFICATION.md](docs/REAL_DEVICE_VERIFICATION.md) — Android 实体真机验证标准操作规程（SOP）
+- [docs/RELEASE_GUIDE.md](docs/RELEASE_GUIDE.md) — Release 发布规范、多机密钥备份、GitHub Actions Secrets 配置与发版清单
 
 ## 开源协议
 

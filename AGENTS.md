@@ -46,6 +46,7 @@
   - `ANDROID_HOME=E:\Android\Sdk`
   - `GRADLE_USER_HOME=E:\Android\gradle-home`
   - `ANDROID_AVD_HOME=E:\Android\avd`
+- Signing keystore stays outside the repo in `E:\Android\signing\` (NEVER commit `.jks`/`.keystore`/`keystore.properties`).
 - NEVER install Android SDK packages or emulator images without explicit user confirmation (use `scripts/setup-emulator.ps1` only when approved).
 - Gate logs write to `.harness/logs/`; inspect those files when a gate summary reports failure instead of re-running blindly.
 
@@ -62,6 +63,9 @@
   - Pre-flight check only: `pwsh -File ./scripts/verify-device.ps1 -CheckOnly` (strictly targets physical devices, never falls back to emulator; follow `docs/REAL_DEVICE_VERIFICATION.md`).
 - **Interactive emulator GUI (with `aosp_atd` display fix)**: `pwsh -File ./scripts/start-emulator.ps1 -InstallAndLaunch`
   - Auto-enables `debug.hwui.drawing_enabled=1` for `aosp_atd` GUI windows (add `-Build` to rebuild APK, `-Headless` for headless mode; stop via `adb -s emulator-5554 emu kill`).
+- **Release keystore setup (first time per machine)**: `pwsh -File ./scripts/init-release-keystore.ps1`
+- **Release APK gate (signed R8 audit + `SHA256SUMS.txt`)**: `pwsh -File ./scripts/verify-release-apk.ps1`
+  - Add `-AllowUnsigned` for an R8 dry-run without a keystore; logs write to `.harness/logs/release-gate-*.log`.
 
 ## 6. Git Commit & Hook Contract
 - Hooks live in `.githooks/` (activate via `pwsh -File ./scripts/setup-hooks.ps1`):
@@ -81,3 +85,4 @@
 - `docs/DATA_SCHEMA.md`: Room schema, migration rules, and `Documents/NullCost/` SAF layout.
 - `docs/ENV_SETUP.md`: Windows lightweight Android SDK setup guide.
 - `docs/REAL_DEVICE_VERIFICATION.md`: Physical Android device verification SOP, safety checks, and manual checklist.
+- `docs/RELEASE_GUIDE.md`: Release SOP, multi-machine keystore backup, GitHub Actions Secrets setup, and version-bump checklist.

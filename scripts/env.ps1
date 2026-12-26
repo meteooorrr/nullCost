@@ -2,42 +2,49 @@
 # Dot-source this file: . "$PSScriptRoot\env.ps1"
 
 $script:NullCostRepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$script:IsWindowsHost = ($env:OS -eq 'Windows_NT') -or ($PSVersionTable.Platform -eq 'Win32NT')
 
 function Get-NullCostRepoRoot {
     return $script:NullCostRepoRoot
 }
 
 function Initialize-NullCostEnv {
-    $defaults = @{
-        "JAVA_HOME"        = "E:\Android\jdk-17"
-        "ANDROID_HOME"     = "E:\Android\Sdk"
-        "ANDROID_SDK_ROOT" = "E:\Android\Sdk"
-        "GRADLE_USER_HOME" = "E:\Android\gradle-home"
-        "ANDROID_AVD_HOME" = "E:\Android\avd"
-    }
+    if ($script:IsWindowsHost) {
+        $defaults = @{
+            "JAVA_HOME"        = "E:\Android\jdk-17"
+            "ANDROID_HOME"     = "E:\Android\Sdk"
+            "ANDROID_SDK_ROOT" = "E:\Android\Sdk"
+            "GRADLE_USER_HOME" = "E:\Android\gradle-home"
+            "ANDROID_AVD_HOME" = "E:\Android\avd"
+        }
 
-    foreach ($key in $defaults.Keys) {
-        $current = [Environment]::GetEnvironmentVariable($key, "Process")
-        if ([string]::IsNullOrWhiteSpace($current)) {
-            $userVal = [Environment]::GetEnvironmentVariable($key, "User")
-            if (-not [string]::IsNullOrWhiteSpace($userVal)) {
-                [Environment]::SetEnvironmentVariable($key, $userVal, "Process")
-            } else {
-                [Environment]::SetEnvironmentVariable($key, $defaults[$key], "Process")
+        foreach ($key in $defaults.Keys) {
+            $current = [Environment]::GetEnvironmentVariable($key, "Process")
+            if ([string]::IsNullOrWhiteSpace($current)) {
+                $userVal = [Environment]::GetEnvironmentVariable($key, "User")
+                if (-not [string]::IsNullOrWhiteSpace($userVal)) {
+                    [Environment]::SetEnvironmentVariable($key, $userVal, "Process")
+                } else {
+                    [Environment]::SetEnvironmentVariable($key, $defaults[$key], "Process")
+                }
             }
         }
     }
 
-    $priorityPaths = @(
-        (Join-Path $env:JAVA_HOME "bin"),
-        (Join-Path $env:ANDROID_HOME "platform-tools"),
-        (Join-Path $env:ANDROID_HOME "cmdline-tools\latest\bin"),
-        (Join-Path $env:ANDROID_HOME "emulator")
-    )
+    $priorityPaths = [System.Collections.Generic.List[string]]::new()
+    if (-not [string]::IsNullOrWhiteSpace($env:JAVA_HOME)) {
+        $priorityPaths.Add((Join-Path $env:JAVA_HOME "bin"))
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:ANDROID_HOME)) {
+        $priorityPaths.Add((Join-Path $env:ANDROID_HOME "platform-tools"))
+        $priorityPaths.Add((Join-Path $env:ANDROID_HOME "cmdline-tools/latest/bin"))
+        $priorityPaths.Add((Join-Path $env:ANDROID_HOME "emulator"))
+    }
 
+    $sep = [System.IO.Path]::PathSeparator
     $existingEntries = @()
     if ($env:Path) {
-        $existingEntries = $env:Path.Split(';', [System.StringSplitOptions]::RemoveEmptyEntries)
+        $existingEntries = $env:Path.Split($sep, [System.StringSplitOptions]::RemoveEmptyEntries)
     }
 
     $merged = [System.Collections.Generic.List[string]]::new()
@@ -51,7 +58,7 @@ function Initialize-NullCostEnv {
             $merged.Add($p)
         }
     }
-    $env:Path = ($merged -join ';')
+    $env:Path = ($merged -join $sep)
 }
 
 function Ensure-HarnessLogDir {
@@ -63,11 +70,27 @@ function Ensure-HarnessLogDir {
 }
 
 function Get-Aapt2Path {
-    $candidate = Join-Path $env:ANDROID_HOME "build-tools\35.0.0\aapt2.exe"
+    if ([string]::IsNullOrWhiteSpace($env:ANDROID_HOME)) { return $null }
+    $aapt2Name = if ($script:IsWindowsHost) { "aapt2.exe" } else { "aapt2" }
+    $candidate = Join-Path $env:ANDROID_HOME (Join-Path "build-tools/35.0.0" $aapt2Name)
     if (Test-Path $candidate) { return $candidate }
     $buildToolsRoot = Join-Path $env:ANDROID_HOME "build-tools"
     if (Test-Path $buildToolsRoot) {
-        $found = Get-ChildItem -Path $buildToolsRoot -Filter "aapt2.exe" -Recurse -ErrorAction SilentlyContinue |
+        $found = Get-ChildItem -Path $buildToolsRoot -Filter $aapt2Name -Recurse -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+        if ($found) { return $found.FullName }
+    }
+    return $null
+}
+
+function Get-ApksignerPath {
+    if ([string]::IsNullOrWhiteSpace($env:ANDROID_HOME)) { return $null }
+    $apksignerName = if ($script:IsWindowsHost) { "apksigner.bat" } else { "apksigner" }
+    $candidate = Join-Path $env:ANDROID_HOME (Join-Path "build-tools/35.0.0" $apksignerName)
+    if (Test-Path $candidate) { return $candidate }
+    $buildToolsRoot = Join-Path $env:ANDROID_HOME "build-tools"
+    if (Test-Path $buildToolsRoot) {
+        $found = Get-ChildItem -Path $buildToolsRoot -Filter $apksignerName -Recurse -ErrorAction SilentlyContinue |
             Sort-Object FullName -Descending | Select-Object -First 1
         if ($found) { return $found.FullName }
     }

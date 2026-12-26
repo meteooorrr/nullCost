@@ -9,7 +9,8 @@
 
 **A 100% offline Android personal expense & asset tracker built for zero-friction logging, exact integer-cent accounting, and complete local data ownership.**
 
-[![Version](https://img.shields.io/badge/version-v1.0.0-blue.svg)](../app/build.gradle.kts)
+[![Version](https://img.shields.io/badge/version-v1.0.0--beta.1-blue.svg)](https://github.com/meteooorrr/nullCost/releases)
+[![Download](https://img.shields.io/badge/download-APK%20(Releases)-2ea44f.svg?logo=android&logoColor=white)](https://github.com/meteooorrr/nullCost/releases)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--35)-3DDC84.svg?logo=android&logoColor=white)](../app/build.gradle.kts)
 [![Offline](https://img.shields.io/badge/network-100%25%20offline%20(0%20permissions)-success.svg)](../app/src/main/AndroidManifest.xml)
 [![Stack](https://img.shields.io/badge/Kotlin%202.0-Jetpack%20Compose%20%7C%20Material%203-7F52FF.svg?logo=kotlin&logoColor=white)](../gradle/libs.versions.toml)
@@ -22,7 +23,13 @@
 
 **nullCost** is a privacy-first, strictly offline personal finance application for Android written in Kotlin and Jetpack Compose (Material 3). It requires **zero network permissions**, contains **zero analytics, telemetry, ads, or cloud sync**, stores all monetary values as exact integer `Long` cents (`Money`), and keeps your records transparently accessible in a standard local `Documents/NullCost/` folder.
 
-> **Current Status**: **V1 (`1.0.0`) complete — `31 / 31` planned features implemented and verified** across unit tests, Robolectric Compose UI tests, static privacy/architecture guards, APK zero-network audits, Android 35 emulator walkthroughs, and physical Android 14 device verification.
+> **Current Status**: **V1 (`1.0.0`) complete — `31 / 31` planned features implemented and verified** across unit tests, Robolectric Compose UI tests, static privacy/architecture guards, APK zero-network audits, Android 35 emulator walkthroughs, and physical Android 14 device verification. Now entering public beta **`v1.0.0-beta.1`**.
+
+## Download (Beta Pre-release)
+
+- **Download APK**: Visit [GitHub Releases](https://github.com/meteooorrr/nullCost/releases) to download `nullCost-v1.0.0-beta.1.apk` and `SHA256SUMS.txt` (this link points to the Releases page while in Pre-release beta; `/releases/latest` activates once stable `v1.0.0` is published).
+- **Compatibility & Security**: Android 8.0+ (`arm64-v8a` / `armeabi-v7a`), package `com.nullcost.app`, zero network permissions. Future `beta.2` and stable `v1.0.0` builds share the same signing key for seamless in-place upgrades preserving all data.
+- **Install Tip**: Allow "Install unknown apps" when prompted on first sideload, and consider binding `Documents/NullCost/` under **Settings → Data & Backup**.
 
 ## Screenshots
 
@@ -208,6 +215,9 @@ pwsh -File ./scripts/slow-gate.ps1 -ApkOnly
 # Full slow gate: build + APK audit + safe ADB install/launch/logcat/permission smoke test
 pwsh -File ./scripts/slow-gate.ps1
 
+# Build & audit Release APK (R8 shrinking + zero-network/ABI/signature checks + SHA256SUMS.txt)
+pwsh -File ./scripts/verify-release-apk.ps1
+
 # Standard Gradle build (Debug APK output: app/build/outputs/apk/debug/app-debug.apk)
 ./gradlew :app:assembleDebug
 ```
@@ -232,6 +242,7 @@ pwsh -File ./scripts/start-emulator.ps1 -Build -InstallAndLaunch
 - [ENV_SETUP.md](ENV_SETUP.md) — Lightweight Windows Android CLI build setup
 - [HARNESS.md](HARNESS.md) — Verification gates, static guards, and engineering workflow
 - [REAL_DEVICE_VERIFICATION.md](REAL_DEVICE_VERIFICATION.md) — Physical Android device verification SOP
+- [RELEASE_GUIDE.md](RELEASE_GUIDE.md) — Release SOP, multi-machine keystore backup, GitHub Actions Secrets & checklist
 
 ## License
 
