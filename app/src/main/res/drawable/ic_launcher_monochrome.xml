@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Peeking card top edge -->
+    <group
+        android:pivotX="54"
+        android:pivotY="40"
+        android:rotation="-7">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M35.5,38 V35.5 C35.5,32.46 37.96,30 41,30 H67 C70.04,30 72.5,32.46 72.5,35.5 V38"
+            android:strokeColor="#FF000000"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="3.2" />
+    </group>
+
+    <!-- Wallet body outline -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M37,40 H71 C77.08,40 82,44.92 82,51 V69 C82,75.08 77.08,80 71,80 H37 C30.92,80 26,75.08 26,69 V51 C26,44.92 30.92,40 37,40 Z"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.2" />
+
+    <!-- Right clasp outline -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M81,53 H68 C64.13,53 61,56.13 61,60 C61,63.87 64.13,67 68,67 H81"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.2" />
+
+    <!-- Clasp dot -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M65.6,60 A2.9,2.9 0 1,0 71.4,60 A2.9,2.9 0 1,0 65.6,60 Z" />
+
+    <!-- Yen symbol -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39,50 L46,58.5 L53,50 M46,58.5 V70 M40,61.5 H52 M41.2,66.3 H50.8"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.8" />
+</vector>

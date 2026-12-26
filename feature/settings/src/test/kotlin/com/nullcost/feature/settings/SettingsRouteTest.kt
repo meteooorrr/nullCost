@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.NullCostDatabaseFactory
@@ -60,7 +61,7 @@ class SettingsRouteTest {
         }
 
         composeRule.onNodeWithTag(SETTINGS_HUB_TAG).assertIsDisplayed()
-        composeRule.onNodeWithTag(SETTINGS_ENTRY_BILL_IMPORT_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(SETTINGS_ENTRY_BILL_IMPORT_TAG).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("历史账单导入").assertIsDisplayed()
 
         composeRule.onNodeWithTag(SETTINGS_ENTRY_BILL_IMPORT_TAG).performClick()

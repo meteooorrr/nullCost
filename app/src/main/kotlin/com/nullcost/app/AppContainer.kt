@@ -13,6 +13,9 @@ import com.nullcost.core.storage.SafTreeUriStore
 import com.nullcost.core.storage.SharedPreferencesSafTreeUriStore
 import com.nullcost.core.storage.StorageDirectorySpec
 import com.nullcost.core.storage.YearlyCsvExporter
+import com.nullcost.core.ui.SharedPreferencesThemePreferenceStore
+import com.nullcost.core.ui.ThemeController
+import com.nullcost.core.ui.ThemePreferenceStore
 import com.nullcost.feature.assets.AssetsRepository
 import com.nullcost.feature.assets.LoanRepository
 import com.nullcost.feature.assets.SavingsPlanRepository
@@ -38,6 +41,7 @@ class AppContainer(
     private val appContext: Context,
     private val databaseOverride: NullCostDatabase? = null,
     private val privacyLockStoreOverride: PrivacyLockStore? = null,
+    private val themePreferenceStoreOverride: ThemePreferenceStore? = null,
 ) {
     val databaseName: String = DatabaseContract.DATABASE_NAME
     val storageSubdirectories: List<String> = StorageDirectorySpec.REQUIRED_SUBDIRECTORIES
@@ -135,5 +139,13 @@ class AppContainer(
 
     val privacyLockController: PrivacyLockController by lazy {
         PrivacyLockController(store = privacyLockStore)
+    }
+
+    val themePreferenceStore: ThemePreferenceStore by lazy {
+        themePreferenceStoreOverride ?: SharedPreferencesThemePreferenceStore(context = appContext)
+    }
+
+    val themeController: ThemeController by lazy {
+        ThemeController(store = themePreferenceStore)
     }
 }

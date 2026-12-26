@@ -3,6 +3,7 @@ package com.nullcost.app
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -11,6 +12,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -18,10 +20,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -32,6 +37,7 @@ import com.nullcost.core.storage.SafArtifactExporter
 import com.nullcost.core.ui.LocalSuppressNextPrivacyRelock
 import com.nullcost.core.ui.NullCostTheme
 import com.nullcost.core.ui.ProvidePrivacyMask
+import com.nullcost.core.ui.ThemeController
 import com.nullcost.core.ui.rememberPrivacyMaskController
 import com.nullcost.feature.assets.ASSETS_ROUTE
 import com.nullcost.feature.assets.AssetsRepository
@@ -65,7 +71,23 @@ class MainActivity : FragmentActivity() {
         applyWindowSecurityFlag(initialLockState.flagSecureEnabled || initialLockState.isLocked)
 
         setContent {
-            NullCostTheme {
+            val themePreferences by container.themeController.preferences.collectAsState()
+            val isDarkTheme = themePreferences.resolveDarkTheme(systemInDarkTheme = isSystemInDarkTheme())
+
+            NullCostTheme(
+                darkTheme = isDarkTheme,
+                themePreset = themePreferences.preset,
+            ) {
+                val statusBarColor = MaterialTheme.colorScheme.surface.toArgb()
+                val navigationBarColor = MaterialTheme.colorScheme.surfaceContainer.toArgb()
+                SideEffect {
+                    syncSystemBars(
+                        isDarkTheme = isDarkTheme,
+                        statusBarColor = statusBarColor,
+                        navigationBarColor = navigationBarColor,
+                    )
+                }
+
                 // Hoist NavController and PrivacyMaskController above the lock gate so lock/unlock
                 // preserves the active tab/back-stack and eye-mask preference without composing any
                 // financial screens while locked.
@@ -100,6 +122,7 @@ class MainActivity : FragmentActivity() {
                                 billImportRepository = container.billImportRepository,
                                 migrationBackupRepository = container.migrationBackupRepository,
                                 privacyLockController = privacyLockController,
+                                themeController = container.themeController,
                             )
                         }
                     }
@@ -126,6 +149,19 @@ class MainActivity : FragmentActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun syncSystemBars(
+        isDarkTheme: Boolean,
+        statusBarColor: Int,
+        navigationBarColor: Int,
+    ) {
+        window.statusBarColor = statusBarColor
+        window.navigationBarColor = navigationBarColor
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !isDarkTheme
+        controller.isAppearanceLightNavigationBars = !isDarkTheme
     }
 }
 
@@ -155,6 +191,7 @@ fun NullCostAppShell(
     billImportRepository: BillImportRepository? = null,
     migrationBackupRepository: MigrationBackupRepository? = null,
     privacyLockController: PrivacyLockController? = null,
+    themeController: ThemeController? = null,
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -221,6 +258,7 @@ fun NullCostAppShell(
                     billImportRepository = billImportRepository,
                     migrationBackupRepository = migrationBackupRepository,
                     privacyLockController = privacyLockController,
+                    themeController = themeController,
                 )
             }
         }

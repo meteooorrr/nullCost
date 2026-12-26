@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Back ice-blue card peeking out from wallet -->
+    <group
+        android:pivotX="54"
+        android:pivotY="40"
+        android:rotation="-7">
+        <path android:pathData="M41,29 H67 C70.87,29 74,32.13 74,36 V44 C74,47.87 70.87,51 67,51 H41 C37.13,51 34,47.87 34,44 V36 C34,32.13 37.13,29 41,29 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="76"
+                    android:endY="48"
+                    android:startX="30"
+                    android:startY="26"
+                    android:type="linear">
+                    <item
+                        android:color="#FFE2F3FF"
+                        android:offset="0" />
+                    <item
+                        android:color="#FFB5DEFF"
+                        android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- Soft wallet drop shadow -->
+    <path
+        android:fillAlpha="0.18"
+        android:fillColor="#FF0D467E"
+        android:pathData="M37,42.5 H71 C77.08,42.5 82,47.42 82,53.5 V71.5 C82,77.58 77.08,82.5 71,82.5 H37 C30.92,82.5 26,77.58 26,71.5 V53.5 C26,47.42 30.92,42.5 37,42.5 Z" />
+
+    <!-- Crisp white wallet body -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M37,40 H71 C77.08,40 82,44.92 82,51 V69 C82,75.08 77.08,80 71,80 H37 C30.92,80 26,75.08 26,69 V51 C26,44.92 30.92,40 37,40 Z" />
+
+    <!-- Right wallet clasp -->
+    <path
+        android:fillColor="#FFD5ECFF"
+        android:pathData="M68,53 H82 V67 H68 C64.13,67 61,63.87 61,60 C61,56.13 64.13,53 68,53 Z" />
+
+    <!-- Clasp snap button -->
+    <path
+        android:fillColor="#FF227CD1"
+        android:pathData="M65.3,60 A3.2,3.2 0 1,0 71.7,60 A3.2,3.2 0 1,0 65.3,60 Z" />
+
+    <!-- Crisp Yen symbol -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39,50 L46,58.5 L53,50"
+        android:strokeColor="#FF227CD1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.8" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M46,58.5 V70"
+        android:strokeColor="#FF227CD1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.8" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M40,61.5 H52"
+        android:strokeColor="#FF227CD1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.8" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M41.2,66.3 H50.8"
+        android:strokeColor="#FF227CD1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.8" />
+</vector>

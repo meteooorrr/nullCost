@@ -4,6 +4,7 @@ import com.nullcost.core.model.PeriodSummary
 import com.nullcost.core.storage.ChartExportPeriod
 import com.nullcost.core.storage.SafDirectoryHealth
 import com.nullcost.core.storage.StorageDirectorySpec
+import com.nullcost.core.ui.theme.NullCostThemePreset
 import java.time.LocalDateTime
 
 /**
@@ -80,6 +81,7 @@ data class StatsReportRenderRequest(
     val dailyDistributionViewMode: StatsDailyDistributionViewMode = StatsDailyDistributionViewMode.HEATMAP,
     val hideAmounts: Boolean = false,
     val generatedAt: LocalDateTime = LocalDateTime.now(),
+    val themePreset: NullCostThemePreset = NullCostThemePreset.DEFAULT,
 ) {
     val exportSpec: StatsReportExportSpec
         get() = StatsReportExportSpec.fromPeriod(period)
@@ -89,6 +91,7 @@ data class StatsReportRenderRequest(
             uiState: StatsUiState,
             hideAmounts: Boolean,
             generatedAt: LocalDateTime = LocalDateTime.now(),
+            themePreset: NullCostThemePreset = NullCostThemePreset.DEFAULT,
         ): StatsReportRenderRequest = StatsReportRenderRequest(
             period = uiState.selectedPeriod,
             summary = uiState.summary,
@@ -101,6 +104,7 @@ data class StatsReportRenderRequest(
             dailyDistributionViewMode = uiState.dailyDistributionViewMode,
             hideAmounts = hideAmounts,
             generatedAt = generatedAt,
+            themePreset = themePreset,
         )
     }
 }
@@ -180,6 +184,7 @@ data class StatsReportExportUiState(
     val isAwaitingSystemSavePicker: Boolean = false,
     val activeTarget: StatsReportExportTarget? = null,
     val maskAmounts: Boolean = false,
+    val themePreset: NullCostThemePreset = NullCostThemePreset.DEFAULT,
     val safHealth: SafDirectoryHealth? = null,
     val statusMessageId: Long = 0L,
     val statusMessage: String? = null,

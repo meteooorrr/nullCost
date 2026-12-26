@@ -7,13 +7,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import com.nullcost.core.ui.theme.LocalNullCostColors
 import com.nullcost.core.ui.theme.LocalNullCostSpacing
-import com.nullcost.core.ui.theme.NullCostDarkColorScheme
-import com.nullcost.core.ui.theme.NullCostDarkExtendedColors
+import com.nullcost.core.ui.theme.LocalNullCostThemePreset
 import com.nullcost.core.ui.theme.NullCostExtendedColors
-import com.nullcost.core.ui.theme.NullCostLightColorScheme
-import com.nullcost.core.ui.theme.NullCostLightExtendedColors
 import com.nullcost.core.ui.theme.NullCostShapes
 import com.nullcost.core.ui.theme.NullCostSpacing
+import com.nullcost.core.ui.theme.NullCostThemePreset
 import com.nullcost.core.ui.theme.NullCostTypography
 
 /**
@@ -29,21 +27,28 @@ object NullCostTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalNullCostSpacing.current
+
+    val themePreset: NullCostThemePreset
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalNullCostThemePreset.current
 }
 
 /**
- * Minimalist Material 3 theme for nullCost supporting light and dark appearance
- * along with semantic finance colors, spacing tokens, and global amount privacy state.
+ * Minimalist Material 3 theme for nullCost supporting multiple curated color presets,
+ * light and dark appearance, semantic finance colors, spacing tokens, and global amount privacy state.
  */
 @Composable
 fun NullCostTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    themePreset: NullCostThemePreset = NullCostThemePreset.DEFAULT,
     hideAmounts: Boolean = LocalHideAmounts.current,
     onToggleHideAmounts: () -> Unit = LocalPrivacyMaskController.current.onToggle,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) NullCostDarkColorScheme else NullCostLightColorScheme
-    val extendedColors = if (darkTheme) NullCostDarkExtendedColors else NullCostLightExtendedColors
+    val palette = themePreset.palette()
+    val colorScheme = if (darkTheme) palette.darkColorScheme else palette.lightColorScheme
+    val extendedColors = if (darkTheme) palette.darkExtendedColors else palette.lightExtendedColors
     val spacing = NullCostSpacing()
     val privacyController = PrivacyMaskController(
         hideAmounts = hideAmounts,
@@ -53,6 +58,7 @@ fun NullCostTheme(
     CompositionLocalProvider(
         LocalNullCostColors provides extendedColors,
         LocalNullCostSpacing provides spacing,
+        LocalNullCostThemePreset provides themePreset,
         LocalHideAmounts provides hideAmounts,
         LocalPrivacyMaskController provides privacyController,
     ) {

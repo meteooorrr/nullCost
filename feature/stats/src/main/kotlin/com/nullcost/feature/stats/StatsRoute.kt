@@ -23,6 +23,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nullcost.core.storage.SafArtifactExporter
 import com.nullcost.core.ui.LocalHideAmounts
 import com.nullcost.core.ui.LocalSuppressNextPrivacyRelock
+import com.nullcost.core.ui.NullCostTheme
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -43,6 +44,7 @@ fun StatsRoute(
     }
 
     val hideAmounts = LocalHideAmounts.current
+    val activeThemePreset = NullCostTheme.themePreset
     val exportCoordinator = remember(safArtifactExporter) {
         StatsReportExportCoordinator(safArtifactExporter = safArtifactExporter)
     }
@@ -82,7 +84,12 @@ fun StatsRoute(
         onCategoryAction = viewModel::onCategoryAction,
         onDailyDistributionAction = viewModel::onDailyDistributionAction,
         onOpenExportDialog = {
-            viewModel.onExportAction(StatsExportAction.OpenDialog(defaultMaskAmounts = hideAmounts))
+            viewModel.onExportAction(
+                StatsExportAction.OpenDialog(
+                    defaultMaskAmounts = hideAmounts,
+                    themePreset = activeThemePreset,
+                ),
+            )
         },
         snackbarHostState = snackbarHostState,
         modifier = modifier,

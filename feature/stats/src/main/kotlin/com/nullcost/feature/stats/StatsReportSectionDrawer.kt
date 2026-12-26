@@ -16,18 +16,21 @@ internal object StatsReportSectionDrawer {
         canvas: Canvas,
         rect: RectF,
         display: StatsReportDisplayModel,
+        themeColors: StatsReportThemeColors = StatsReportCanvasPalette.forPreset(
+            com.nullcost.core.ui.theme.NullCostThemePreset.DEFAULT,
+        ),
     ) {
         canvas.drawRoundRect(
             rect,
             REPORT_CARD_CORNER_RADIUS,
             REPORT_CARD_CORNER_RADIUS,
-            StatsReportCanvasPalette.fillPaint(StatsReportCanvasPalette.primary),
+            StatsReportCanvasPalette.fillPaint(themeColors.primary),
         )
         val innerLeft = rect.left + REPORT_CARD_PADDING
         val innerRight = rect.right - REPORT_CARD_PADDING
 
         val brandPaint = StatsReportCanvasPalette.textPaint(
-            color = StatsReportCanvasPalette.withAlpha(StatsReportCanvasPalette.onPrimary, 0.88f),
+            color = StatsReportCanvasPalette.withAlpha(themeColors.onPrimary, 0.88f),
             sizePx = 24f,
             bold = true,
         )
@@ -40,7 +43,7 @@ internal object StatsReportSectionDrawer {
             rightX = pillRight,
             centerY = rect.top + 46f,
             bgColor = StatsReportCanvasPalette.primaryBadgeOverlay,
-            textColor = StatsReportCanvasPalette.onPrimary,
+            textColor = themeColors.onPrimary,
         )
         display.privacyBadge?.let { badge ->
             drawPillRight(
@@ -49,12 +52,12 @@ internal object StatsReportSectionDrawer {
                 rightX = pillRight - 12f,
                 centerY = rect.top + 46f,
                 bgColor = StatsReportCanvasPalette.privacyBadgeOverlay,
-                textColor = StatsReportCanvasPalette.onPrimary,
+                textColor = themeColors.onPrimary,
             )
         }
 
         val titlePaint = StatsReportCanvasPalette.textPaint(
-            color = StatsReportCanvasPalette.onPrimary,
+            color = themeColors.onPrimary,
             sizePx = 46f,
             bold = true,
         )
@@ -66,11 +69,11 @@ internal object StatsReportSectionDrawer {
         canvas.drawText(clippedTitle, innerLeft, rect.top + 122f, titlePaint)
 
         val subtitlePaint = StatsReportCanvasPalette.textPaint(
-            color = StatsReportCanvasPalette.withAlpha(StatsReportCanvasPalette.onPrimary, 0.86f),
+            color = StatsReportCanvasPalette.withAlpha(themeColors.onPrimary, 0.86f),
             sizePx = 22f,
         )
         val timestampPaint = StatsReportCanvasPalette.textPaint(
-            color = StatsReportCanvasPalette.withAlpha(StatsReportCanvasPalette.onPrimary, 0.78f),
+            color = StatsReportCanvasPalette.withAlpha(themeColors.onPrimary, 0.78f),
             sizePx = 20f,
             align = Paint.Align.RIGHT,
         )

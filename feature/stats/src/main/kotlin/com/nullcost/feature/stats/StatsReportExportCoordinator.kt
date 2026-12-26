@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.nullcost.core.storage.SafArtifactExporter
 import com.nullcost.core.storage.SafHealthStatus
+import com.nullcost.core.ui.theme.NullCostThemePreset
 import java.io.IOException
 import java.io.OutputStream
 import java.time.LocalDateTime
@@ -220,7 +221,10 @@ class StatsReportExportCoordinator(
  * User actions targeting the HD PNG report export dialog and dual-path export pipeline.
  */
 sealed interface StatsExportAction {
-    data class OpenDialog(val defaultMaskAmounts: Boolean) : StatsExportAction
+    data class OpenDialog(
+        val defaultMaskAmounts: Boolean,
+        val themePreset: NullCostThemePreset = NullCostThemePreset.DEFAULT,
+    ) : StatsExportAction
     data object DismissDialog : StatsExportAction
     data class SetMaskAmounts(val maskAmounts: Boolean) : StatsExportAction
     data object ExportToSafCharts : StatsExportAction
@@ -286,6 +290,7 @@ internal class StatsReportExportController(
                 it.copy(
                     isDialogOpen = true,
                     maskAmounts = action.defaultMaskAmounts,
+                    themePreset = action.themePreset,
                 )
             }
         }
@@ -314,6 +319,7 @@ internal class StatsReportExportController(
             uiState = uiState,
             hideAmounts = _state.value.maskAmounts,
             generatedAt = generatedAtProvider(),
+            themePreset = _state.value.themePreset,
         )
         launchExport(target = StatsReportExportTarget.SAF_CHARTS) {
             coordinator.exportToSafCharts(request)
@@ -328,6 +334,7 @@ internal class StatsReportExportController(
             uiState = uiState,
             hideAmounts = _state.value.maskAmounts,
             generatedAt = generatedAtProvider(),
+            themePreset = _state.value.themePreset,
         )
         launchExport(target = StatsReportExportTarget.SYSTEM_SAVE) {
             coordinator.exportToSystemSave(request = request, sink = action.sink)
@@ -343,6 +350,7 @@ internal class StatsReportExportController(
             uiState = uiState,
             hideAmounts = _state.value.maskAmounts,
             generatedAt = generatedAtProvider(),
+            themePreset = _state.value.themePreset,
         )
         pendingSystemSaveRequest = snapshot
         _state.update { it.copy(isAwaitingSystemSavePicker = true) }

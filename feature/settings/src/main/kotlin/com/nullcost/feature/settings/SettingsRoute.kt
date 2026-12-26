@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,12 +48,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nullcost.core.ui.NullCostTheme
+import com.nullcost.core.ui.ThemeController
+import com.nullcost.core.ui.ThemePreferences
 import com.nullcost.core.ui.components.ConfirmActionDialog
 
 const val SETTINGS_ROUTE: String = "settings"
 const val SETTINGS_HUB_TAG: String = "settings_hub_screen"
 const val SETTINGS_ENTRY_CATEGORIES_TAG: String = "settings_entry_categories"
 const val SETTINGS_ENTRY_TAGS_TAG: String = "settings_entry_tags"
+const val SETTINGS_ENTRY_APPEARANCE_TAG: String = "settings_entry_appearance"
 const val SETTINGS_ENTRY_BILL_IMPORT_TAG: String = "settings_entry_bill_import"
 const val SETTINGS_ENTRY_BACKUP_TAG: String = "settings_entry_backup"
 const val SETTINGS_ENTRY_PRIVACY_LOCK_TAG: String = "settings_entry_privacy_lock"
@@ -62,6 +66,7 @@ private enum class SettingsSection {
     HUB,
     CATEGORIES,
     TAGS,
+    APPEARANCE,
     BILL_IMPORT,
     DATA_BACKUP,
     PRIVACY_LOCK,
@@ -75,6 +80,7 @@ fun SettingsRoute(
     migrationBackupRepository: MigrationBackupRepository? = null,
     privacyLockController: PrivacyLockController? = null,
     biometricGateway: BiometricAuthGateway? = null,
+    themeController: ThemeController? = null,
 ) {
     if (repository == null) {
         SettingsFallbackHub(modifier = modifier)
@@ -109,6 +115,7 @@ fun SettingsRoute(
         migrationBackupRepository = migrationBackupRepository,
         privacyLockController = privacyLockController,
         biometricGateway = biometricGateway,
+        themeController = themeController,
         onNavigateSection = { currentSection = it },
         modifier = modifier,
     )
@@ -129,18 +136,22 @@ private fun SettingsSectionContent(
     migrationBackupRepository: MigrationBackupRepository?,
     privacyLockController: PrivacyLockController?,
     biometricGateway: BiometricAuthGateway?,
+    themeController: ThemeController?,
     onNavigateSection: (SettingsSection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val privacyLockState = privacyLockController?.state?.collectAsState()?.value
+    val themePreferences = themeController?.preferences?.collectAsState()?.value
 
     when (currentSection) {
         SettingsSection.HUB -> SettingsHubScreen(
             uiState = uiState,
             privacyLockState = privacyLockState,
+            themePreferences = themePreferences,
             snackbarHostState = snackbarHostState,
             onOpenCategories = { onNavigateSection(SettingsSection.CATEGORIES) },
             onOpenTags = { onNavigateSection(SettingsSection.TAGS) },
+            onOpenAppearance = { onNavigateSection(SettingsSection.APPEARANCE) },
             onOpenBillImport = { onNavigateSection(SettingsSection.BILL_IMPORT) },
             onOpenDataBackup = { onNavigateSection(SettingsSection.DATA_BACKUP) },
             onOpenPrivacyLock = { onNavigateSection(SettingsSection.PRIVACY_LOCK) },
@@ -173,6 +184,12 @@ private fun SettingsSectionContent(
             modifier = modifier,
         )
 
+        SettingsSection.APPEARANCE -> SettingsAppearanceSection(
+            themeController = themeController,
+            onBack = { onNavigateSection(SettingsSection.HUB) },
+            modifier = modifier,
+        )
+
         SettingsSection.BILL_IMPORT -> SettingsBillImportSection(
             billImportRepository = billImportRepository,
             onBack = { onNavigateSection(SettingsSection.HUB) },
@@ -192,6 +209,20 @@ private fun SettingsSectionContent(
             modifier = modifier,
         )
     }
+}
+
+@Composable
+private fun SettingsAppearanceSection(
+    themeController: ThemeController?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val controller = themeController ?: remember { ThemeController() }
+    AppearanceSettingsRoute(
+        controller = controller,
+        onBack = onBack,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -308,9 +339,11 @@ private fun SettingsManagementDialogs(
 private fun SettingsHubScreen(
     uiState: CategoryTagUiState,
     privacyLockState: PrivacyLockState?,
+    themePreferences: ThemePreferences?,
     snackbarHostState: SnackbarHostState,
     onOpenCategories: () -> Unit,
     onOpenTags: () -> Unit,
+    onOpenAppearance: () -> Unit,
     onOpenBillImport: () -> Unit,
     onOpenDataBackup: () -> Unit,
     onOpenPrivacyLock: () -> Unit,
@@ -340,39 +373,14 @@ private fun SettingsHubScreen(
                 .padding(horizontal = spacing.lg, vertical = spacing.sm),
             verticalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                Text(
-                    text = "账本配置",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 1.dp,
-                ) {
-                    Column {
-                        SettingsEntryRow(
-                            icon = Icons.Outlined.Category,
-                            title = "快捷分类管理",
-                            subtitle = "支出 ${uiState.activeExpenseCount} 项 · 收入 ${uiState.activeIncomeCount} 项",
-                            onClick = onOpenCategories,
-                            modifier = Modifier.testTag(SETTINGS_ENTRY_CATEGORIES_TAG),
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = spacing.lg),
-                            color = NullCostTheme.colors.subtleDivider,
-                        )
-                        SettingsEntryRow(
-                            icon = Icons.AutoMirrored.Outlined.Label,
-                            title = "可选标签管理",
-                            subtitle = tagSubtitle,
-                            onClick = onOpenTags,
-                            modifier = Modifier.testTag(SETTINGS_ENTRY_TAGS_TAG),
-                        )
-                    }
-                }
-            }
+            SettingsLedgerConfigSection(
+                uiState = uiState,
+                tagSubtitle = tagSubtitle,
+                themePreferences = themePreferences,
+                onOpenCategories = onOpenCategories,
+                onOpenTags = onOpenTags,
+                onOpenAppearance = onOpenAppearance,
+            )
 
             SettingsPrivacySecuritySection(
                 privacyLockState = privacyLockState,
@@ -385,6 +393,63 @@ private fun SettingsHubScreen(
             )
 
             OfflinePrivacyBanner()
+        }
+    }
+}
+
+@Composable
+private fun SettingsLedgerConfigSection(
+    uiState: CategoryTagUiState,
+    tagSubtitle: String,
+    themePreferences: ThemePreferences?,
+    onOpenCategories: () -> Unit,
+    onOpenTags: () -> Unit,
+    onOpenAppearance: () -> Unit,
+) {
+    val spacing = NullCostTheme.spacing
+    val activeTheme = themePreferences ?: ThemePreferences()
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+        Text(
+            text = "账本与外观",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
+        ) {
+            Column {
+                SettingsEntryRow(
+                    icon = Icons.Outlined.Category,
+                    title = "快捷分类管理",
+                    subtitle = "支出 ${uiState.activeExpenseCount} 项 · 收入 ${uiState.activeIncomeCount} 项",
+                    onClick = onOpenCategories,
+                    modifier = Modifier.testTag(SETTINGS_ENTRY_CATEGORIES_TAG),
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = spacing.lg),
+                    color = NullCostTheme.colors.subtleDivider,
+                )
+                SettingsEntryRow(
+                    icon = Icons.AutoMirrored.Outlined.Label,
+                    title = "可选标签管理",
+                    subtitle = tagSubtitle,
+                    onClick = onOpenTags,
+                    modifier = Modifier.testTag(SETTINGS_ENTRY_TAGS_TAG),
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = spacing.lg),
+                    color = NullCostTheme.colors.subtleDivider,
+                )
+                SettingsEntryRow(
+                    icon = Icons.Outlined.Palette,
+                    title = "外观与主题",
+                    subtitle = "${activeTheme.preset.displayName} · ${activeTheme.mode.displayName}",
+                    onClick = onOpenAppearance,
+                    modifier = Modifier.testTag(SETTINGS_ENTRY_APPEARANCE_TAG),
+                )
+            }
         }
     }
 }

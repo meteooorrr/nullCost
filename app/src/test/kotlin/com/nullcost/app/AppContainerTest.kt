@@ -16,6 +16,8 @@ import com.nullcost.core.model.Money
 import com.nullcost.core.model.TransactionType
 import com.nullcost.core.storage.ChartExportPeriod
 import com.nullcost.core.storage.SafHealthStatus
+import com.nullcost.core.ui.theme.NullCostThemeMode
+import com.nullcost.core.ui.theme.NullCostThemePreset
 import com.nullcost.feature.assets.AccountCreateDraft
 import com.nullcost.feature.assets.BalanceCalibrationDraft
 import com.nullcost.feature.assets.BalanceCalibrationResult
@@ -49,6 +51,9 @@ class AppContainerTest {
         val container = AppContainer(context)
         assertEquals("nullcost.db", container.databaseName)
         assertEquals(5, container.storageSubdirectories.size)
+        assertTrue(context.applicationInfo.icon != 0)
+        assertEquals(NullCostThemePreset.SKY_BLUE, container.themeController.preferences.value.preset)
+        assertEquals(NullCostThemeMode.SYSTEM, container.themeController.preferences.value.mode)
         val initialHealth = container.safStorageManager.checkHealth()
         assertEquals(SafHealthStatus.NOT_BOUND, initialHealth.status)
         assertTrue(initialHealth.guidance.requiresReauthorization)

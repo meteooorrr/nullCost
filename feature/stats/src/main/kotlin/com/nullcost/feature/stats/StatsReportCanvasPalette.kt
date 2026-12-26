@@ -3,30 +3,80 @@ package com.nullcost.feature.stats
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.ui.graphics.toArgb
+import com.nullcost.core.ui.theme.NullCostThemePreset
 
 /**
- * Light minimalist Material 3 palette & paint factories matching `NullCostLightColorScheme`
- * and `NullCostLightExtendedColors` for crisp HD PNG report rendering.
+ * Resolved light-mode report palette derived from a [NullCostThemePreset].
+ */
+internal data class StatsReportThemeColors(
+    val background: Int,
+    val surface: Int,
+    val surfaceContainerLow: Int,
+    val surfaceContainerHigh: Int,
+    val primary: Int,
+    val onPrimary: Int,
+    val primaryContainer: Int,
+    val onPrimaryContainer: Int,
+    val onSurface: Int,
+    val onSurfaceVariant: Int,
+    val subtleDivider: Int,
+    val outline: Int,
+    val expense: Int,
+    val expenseContainer: Int,
+    val income: Int,
+    val incomeContainer: Int,
+)
+
+/**
+ * Light minimalist Material 3 palette & paint factories synchronized with [NullCostThemePreset]
+ * for crisp HD PNG report rendering.
  */
 internal object StatsReportCanvasPalette {
-    val background: Int = Color.parseColor("#F7F8FA")
-    val surface: Int = Color.parseColor("#FFFFFF")
-    val surfaceContainerLow: Int = Color.parseColor("#F5F7F9")
-    val surfaceContainerHigh: Int = Color.parseColor("#E7ECF0")
-    val primary: Int = Color.parseColor("#1F6E5C")
-    val onPrimary: Int = Color.parseColor("#FFFFFF")
-    val primaryContainer: Int = Color.parseColor("#D4EFE6")
-    val onPrimaryContainer: Int = Color.parseColor("#09382D")
+    fun forPreset(preset: NullCostThemePreset): StatsReportThemeColors {
+        val palette = preset.palette()
+        val scheme = palette.lightColorScheme
+        val extended = palette.lightExtendedColors
+        return StatsReportThemeColors(
+            background = scheme.background.toArgb(),
+            surface = scheme.surface.toArgb(),
+            surfaceContainerLow = scheme.surfaceContainerLow.toArgb(),
+            surfaceContainerHigh = scheme.surfaceContainerHigh.toArgb(),
+            primary = scheme.primary.toArgb(),
+            onPrimary = scheme.onPrimary.toArgb(),
+            primaryContainer = scheme.primaryContainer.toArgb(),
+            onPrimaryContainer = scheme.onPrimaryContainer.toArgb(),
+            onSurface = scheme.onSurface.toArgb(),
+            onSurfaceVariant = scheme.onSurfaceVariant.toArgb(),
+            subtleDivider = extended.subtleDivider.toArgb(),
+            outline = scheme.outline.toArgb(),
+            expense = extended.expense.toArgb(),
+            expenseContainer = extended.expenseContainer.toArgb(),
+            income = extended.income.toArgb(),
+            incomeContainer = extended.incomeContainer.toArgb(),
+        )
+    }
+
+    private val defaultColors: StatsReportThemeColors = forPreset(NullCostThemePreset.DEFAULT)
+
+    val background: Int = defaultColors.background
+    val surface: Int = defaultColors.surface
+    val surfaceContainerLow: Int = defaultColors.surfaceContainerLow
+    val surfaceContainerHigh: Int = defaultColors.surfaceContainerHigh
+    val primary: Int = defaultColors.primary
+    val onPrimary: Int = defaultColors.onPrimary
+    val primaryContainer: Int = defaultColors.primaryContainer
+    val onPrimaryContainer: Int = defaultColors.onPrimaryContainer
     val primaryBadgeOverlay: Int = Color.argb(46, 255, 255, 255)
     val privacyBadgeOverlay: Int = Color.argb(72, 255, 255, 255)
-    val onSurface: Int = Color.parseColor("#151A1E")
-    val onSurfaceVariant: Int = Color.parseColor("#5A656E")
-    val subtleDivider: Int = Color.parseColor("#E6EBF0")
-    val outline: Int = Color.parseColor("#C5CED6")
-    val expense: Int = Color.parseColor("#C94040")
-    val expenseContainer: Int = Color.parseColor("#FCEAEA")
-    val income: Int = Color.parseColor("#1D8A65")
-    val incomeContainer: Int = Color.parseColor("#E2F5EE")
+    val onSurface: Int = defaultColors.onSurface
+    val onSurfaceVariant: Int = defaultColors.onSurfaceVariant
+    val subtleDivider: Int = defaultColors.subtleDivider
+    val outline: Int = defaultColors.outline
+    val expense: Int = defaultColors.expense
+    val expenseContainer: Int = defaultColors.expenseContainer
+    val income: Int = defaultColors.income
+    val incomeContainer: Int = defaultColors.incomeContainer
 
     fun fillPaint(color: Int): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL

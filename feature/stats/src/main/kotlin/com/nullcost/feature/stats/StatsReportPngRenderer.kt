@@ -120,7 +120,8 @@ class StatsReportPngRenderer(
         display: StatsReportDisplayModel,
         layout: ReportSectionHeights,
     ) {
-        canvas.drawColor(StatsReportCanvasPalette.background)
+        val themeColors = StatsReportCanvasPalette.forPreset(request.themePreset)
+        canvas.drawColor(themeColors.background)
 
         val cardLeft = OUTER_PADDING_X
         val cardRight = widthPx.toFloat() - OUTER_PADDING_X
@@ -130,6 +131,7 @@ class StatsReportPngRenderer(
             canvas = canvas,
             rect = RectF(cardLeft, cursorY, cardRight, cursorY + layout.headerHeight),
             display = display,
+            themeColors = themeColors,
         )
         cursorY += layout.headerHeight + SECTION_GAP
 

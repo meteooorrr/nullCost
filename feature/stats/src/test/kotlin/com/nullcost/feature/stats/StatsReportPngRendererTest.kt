@@ -1,6 +1,7 @@
 package com.nullcost.feature.stats
 
 import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.toArgb
 import com.nullcost.core.database.dao.CategorySummaryRow
 import com.nullcost.core.model.Category
 import com.nullcost.core.model.CategoryType
@@ -10,6 +11,7 @@ import com.nullcost.core.model.PeriodSummary
 import com.nullcost.core.storage.ChartExportPeriod
 import com.nullcost.core.storage.ReceiptImageFormat
 import com.nullcost.core.ui.MoneyMaskFormatter
+import com.nullcost.core.ui.theme.NullCostThemePreset
 import java.nio.ByteBuffer
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -347,6 +349,34 @@ class StatsReportPngRendererTest {
         val rendered = compactRenderer.render(request)
         assertEquals(minWidth, rendered.widthPx)
         assertValidDecodedHdPng(rendered)
+    }
+
+    @Test
+    fun rendersHeaderBannerSynchronizedWithSelectedThemePreset() {
+        val period = StatsPeriodEngine.monthOf(year = 2026, month = 5)
+        val baseRequest = buildPopulatedMonthRequest(
+            period = period,
+            chartType = StatsTrendChartType.LINE,
+            dailyViewMode = StatsDailyDistributionViewMode.HEATMAP,
+            hideAmounts = false,
+        )
+
+        val resolvedPrimaries = mutableSetOf<Int>()
+        NullCostThemePreset.entries.forEach { preset ->
+            val themeColors = StatsReportCanvasPalette.forPreset(preset)
+            val expectedScheme = preset.palette().lightColorScheme
+            val expectedExtended = preset.palette().lightExtendedColors
+            assertEquals(expectedScheme.primary.toArgb(), themeColors.primary)
+            assertEquals(expectedScheme.onPrimary.toArgb(), themeColors.onPrimary)
+            assertEquals(expectedScheme.background.toArgb(), themeColors.background)
+            assertEquals(expectedExtended.income.toArgb(), themeColors.income)
+            assertEquals(expectedExtended.expense.toArgb(), themeColors.expense)
+            resolvedPrimaries += themeColors.primary
+
+            val rendered = renderer.render(baseRequest.copy(themePreset = preset))
+            assertValidDecodedHdPng(rendered)
+        }
+        assertEquals(NullCostThemePreset.entries.size, resolvedPrimaries.size)
     }
 
     private fun buildPopulatedMonthRequest(
