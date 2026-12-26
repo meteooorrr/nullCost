@@ -67,6 +67,8 @@ fun assetAccountArchiveButtonTag(accountId: Long): String = "asset_account_archi
 
 fun assetAccountRestoreButtonTag(accountId: Long): String = "asset_account_restore_$accountId"
 
+fun assetAccountDeleteButtonTag(accountId: Long): String = "asset_account_delete_$accountId"
+
 fun assetAccountLimitTag(accountId: Long): String = "asset_account_limit_$accountId"
 
 fun assetAccountAvailableCreditTag(accountId: Long): String = "asset_account_available_credit_$accountId"

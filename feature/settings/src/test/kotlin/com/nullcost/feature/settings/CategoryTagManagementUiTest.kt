@@ -16,7 +16,10 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.NullCostDatabaseFactory
+import com.nullcost.core.database.entity.TransactionEntity
+import com.nullcost.core.database.entity.TransactionTagCrossRef
 import com.nullcost.core.model.CategoryType
+import com.nullcost.core.model.TransactionType
 import com.nullcost.core.ui.NullCostTheme
 import com.nullcost.core.ui.components.CONFIRM_ACTION_CONFIRM_TAG
 import com.nullcost.core.ui.components.CONFIRM_ACTION_DIALOG_TAG
@@ -219,5 +222,53 @@ class CategoryTagManagementUiTest {
 
         val restoredTag = runBlocking { repository.observeActiveTags().first().single() }
         assertEquals("差旅报销", restoredTag.name)
+    }
+
+    @Test
+    fun archivedTagPermanentDeleteShowsLinkedCountDetachesLinksAndPreservesTransactions() {
+        val (tagId, txId) = runBlocking {
+            val createdId = repository.addTag("旧项目").getOrThrow()
+            val transactionId = database.transactionDao().insert(
+                TransactionEntity(
+                    type = TransactionType.EXPENSE,
+                    amountCents = 12_000L,
+                    occurredAtEpochMillis = 1_700_000_000_000L,
+                    localDateEpochDay = 20_000L,
+                    note = "项目物料",
+                ),
+            )
+            database.tagDao().insertTransactionTags(
+                listOf(TransactionTagCrossRef(transactionId = transactionId, tagId = createdId)),
+            )
+            repository.setTagArchived(createdId, archived = true).getOrThrow()
+            createdId to transactionId
+        }
+
+        composeRule.setContent {
+            NullCostTheme {
+                SettingsRoute(repository = repository)
+            }
+        }
+
+        composeRule.onNodeWithTag(SETTINGS_ENTRY_TAGS_TAG).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(tagDeleteTag(tagId)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag(tagDeleteTag(tagId)).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(CONFIRM_ACTION_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("永久删除标签「旧项目」？").assertIsDisplayed()
+        composeRule.onNodeWithText("关联了 1 笔历史账单", substring = true).assertIsDisplayed()
+
+        composeRule.onNodeWithTag(CONFIRM_ACTION_CONFIRM_TAG).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(tagArchivedItemTag(tagId)).fetchSemanticsNodes().isEmpty()
+        }
+
+        assertTrue(runBlocking { repository.observeAllTags().first().isEmpty() })
+        assertEquals(0, runBlocking { database.tagDao().countTransactionsForTag(tagId) })
+        assertTrue(runBlocking { database.transactionDao().getById(txId) != null })
     }
 }

@@ -74,9 +74,40 @@ data class BalanceCalibrationResult(
 )
 
 /**
+ * Breakdown of references pointing to an account across all database tables
+ * (including soft-deleted/archived rows so restore and migration backups stay consistent).
+ */
+data class AccountReferenceSummary(
+    val transactionCount: Int = 0,
+    val savingsPlanCount: Int = 0,
+    val loanCount: Int = 0,
+    val loanRepaymentCount: Int = 0,
+) {
+    val totalLoanReferenceCount: Int
+        get() = loanCount + loanRepaymentCount
+
+    val totalCount: Int
+        get() = transactionCount + savingsPlanCount + loanCount + loanRepaymentCount
+
+    val hasAnyReference: Boolean
+        get() = totalCount > 0
+
+    fun formatBlockingReason(): String {
+        val parts = buildList {
+            if (transactionCount > 0) add("$transactionCount 笔流水（含回收站）")
+            if (savingsPlanCount > 0) add("$savingsPlanCount 个存款计划")
+            if (totalLoanReferenceCount > 0) add("$totalLoanReferenceCount 条借支/还款记录")
+        }
+        val detail = parts.joinToString("、")
+        return "无法永久删除：该账户已被 ${detail}关联，请保留归档以维护历史账单与备份完整性"
+    }
+}
+
+/**
  * Offline repository managing deposit/liability account details, loan observation for net worth,
  * and atomic manual balance calibration.
- * Accounts are strictly archived (`archived = true`) and never physically deleted.
+ * Active accounts are archived (`archived = true`); only zero-reference archived accounts may be
+ * permanently deleted after explicit user confirmation.
  */
 class AssetsRepository(
     private val database: NullCostDatabase,
@@ -198,6 +229,44 @@ class AssetsRepository(
             updatedAtEpochMillis = clock(),
         )
     }
+
+    /**
+     * Counts all references to [accountId] across transactions (including recycle bin),
+     * savings plans, loans, and loan repayments in a single consistent transaction.
+     */
+    suspend fun getAccountReferenceSummary(accountId: Long): AccountReferenceSummary =
+        database.withTransaction {
+            readAccountReferenceSummary(accountId)
+        }
+
+    /**
+     * Permanently deletes an ALREADY archived account only if it has zero references across
+     * transactions (including recycle bin), savings plans, loans, and loan repayments.
+     * MUST only be invoked after explicit user confirmation.
+     */
+    suspend fun deleteArchivedAccountPermanently(accountId: Long) {
+        database.withTransaction {
+            val existing = accountDao.getById(accountId)
+                ?: throw IllegalArgumentException("未找到指定账户")
+            require(existing.archived) {
+                "仅支持永久删除已归档的账户，请先归档该账户"
+            }
+            val references = readAccountReferenceSummary(accountId)
+            require(!references.hasAnyReference) {
+                references.formatBlockingReason()
+            }
+            val deletedRows = accountDao.purgeArchivedById(accountId)
+            require(deletedRows == 1) { "永久删除账户失败" }
+        }
+    }
+
+    private suspend fun readAccountReferenceSummary(accountId: Long): AccountReferenceSummary =
+        AccountReferenceSummary(
+            transactionCount = accountDao.countTransactionsReferencingAccount(accountId),
+            savingsPlanCount = accountDao.countSavingsPlansReferencingAccount(accountId),
+            loanCount = accountDao.countLoansReferencingAccount(accountId),
+            loanRepaymentCount = accountDao.countLoanRepaymentsReferencingAccount(accountId),
+        )
 
     /**
      * Atomically calibrates an active account's live balance to [BalanceCalibrationDraft.targetBalance]

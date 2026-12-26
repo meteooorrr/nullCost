@@ -21,6 +21,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.NullCostDatabaseFactory
 import com.nullcost.core.database.entity.LoanEntity
+import com.nullcost.core.database.entity.TransactionEntity
 import com.nullcost.core.model.AccountType
 import com.nullcost.core.model.LoanDirection
 import com.nullcost.core.model.Money
@@ -616,5 +617,101 @@ class AssetsScreenUiTest {
             .performScrollTo()
             .assertTextEquals("****")
         assertTrue(composeRule.onAllNodesWithText("111.20", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun archivedZeroReferenceAccountCanBePermanentlyDeletedAfterConfirmation() {
+        val accountId = runBlocking {
+            val id = repository.createAccount(
+                AccountCreateDraft(
+                    name = "误建测试卡",
+                    type = AccountType.CASH,
+                    initialBalance = Money.ZERO,
+                ),
+            )
+            repository.archiveAccount(id)
+            id
+        }
+
+        mountAssetsRoute()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(EMPTY_STATE_VIEW_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(ASSETS_ARCHIVED_TOGGLE_TAG))
+        composeRule.onNodeWithTag(ASSETS_ARCHIVED_TOGGLE_TAG).performClick()
+
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(assetAccountDeleteButtonTag(accountId)))
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG).performTouchInput { swipeUp() }
+        composeRule.onNodeWithTag(assetAccountDeleteButtonTag(accountId)).performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(CONFIRM_ACTION_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("永久删除账户「误建测试卡」？").assertIsDisplayed()
+
+        // Cancel preserves the archived account.
+        composeRule.onNodeWithTag(CONFIRM_ACTION_DISMISS_TAG).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(CONFIRM_ACTION_DIALOG_TAG).fetchSemanticsNodes().isEmpty()
+        }
+        assertTrue(runBlocking { database.accountDao().getById(accountId) != null })
+
+        // Confirm permanently removes the archived account.
+        composeRule.onNodeWithTag(assetAccountDeleteButtonTag(accountId)).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(CONFIRM_ACTION_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(CONFIRM_ACTION_CONFIRM_TAG).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(assetAccountCardTag(accountId)).fetchSemanticsNodes().isEmpty()
+        }
+        assertEquals(null, runBlocking { database.accountDao().getById(accountId) })
+    }
+
+    @Test
+    fun archivedReferencedAccountBlocksPermanentDeleteAndPreservesAccount() {
+        val accountId = runBlocking {
+            val id = repository.createAccount(
+                AccountCreateDraft(
+                    name = "老工资卡",
+                    type = AccountType.BANK_CARD,
+                    initialBalance = Money.ofCents(50_000L),
+                ),
+            )
+            database.transactionDao().insert(
+                TransactionEntity(
+                    type = TransactionType.EXPENSE,
+                    amountCents = 3_000L,
+                    occurredAtEpochMillis = 1_700_000_000_000L,
+                    localDateEpochDay = 19_675L,
+                    accountId = id,
+                ),
+            )
+            repository.archiveAccount(id)
+            id
+        }
+
+        mountAssetsRoute()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(EMPTY_STATE_VIEW_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(ASSETS_ARCHIVED_TOGGLE_TAG))
+        composeRule.onNodeWithTag(ASSETS_ARCHIVED_TOGGLE_TAG).performClick()
+
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG)
+            .performScrollToNode(hasTestTag(assetAccountDeleteButtonTag(accountId)))
+        composeRule.onNodeWithTag(ASSETS_LIST_TAG).performTouchInput { swipeUp() }
+        composeRule.onNodeWithTag(assetAccountDeleteButtonTag(accountId)).performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("无法永久删除", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(composeRule.onAllNodesWithTag(CONFIRM_ACTION_DIALOG_TAG).fetchSemanticsNodes().isEmpty())
+        assertTrue(runBlocking { database.accountDao().getById(accountId) != null })
     }
 }

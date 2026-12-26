@@ -9,6 +9,9 @@ import com.nullcost.core.database.entity.ImportBatchEntity
 import com.nullcost.core.database.entity.LoanEntity
 import com.nullcost.core.database.entity.LoanRepaymentEntity
 import com.nullcost.core.database.entity.SavingsPlanEntity
+import com.nullcost.core.database.entity.TagEntity
+import com.nullcost.core.database.entity.TransactionEntity
+import com.nullcost.core.database.entity.TransactionTagCrossRef
 import com.nullcost.core.database.mapper.toDomain
 import com.nullcost.core.database.mapper.toEntity
 import com.nullcost.core.model.AccountType
@@ -380,5 +383,101 @@ class SupportingDaosTest {
         assertTrue(revertedBatch.isReverted)
         assertEquals(9_000L, revertedBatch.revertedAtEpochMillis)
         assertEquals(revertedBatch, revertedBatch.toEntity().toDomain())
+    }
+
+    @Test
+    fun accountDaoCountsAllReferencesAndPurgesOnlyArchivedAccounts() = runTest {
+        val accountDao = database.accountDao()
+        val accId = accountDao.insert(AccountEntity(name = "测试卡", type = AccountType.BANK_CARD))
+        val otherAccId = accountDao.insert(AccountEntity(name = "备用卡", type = AccountType.CASH))
+
+        // Active account cannot be purged even with zero references.
+        assertEquals(0, accountDao.purgeArchivedById(accId))
+        assertNotNull(accountDao.getById(accId))
+
+        // Source transaction + target transfer + soft-deleted transaction all count.
+        database.transactionDao().insert(
+            TransactionEntity(
+                type = TransactionType.EXPENSE,
+                amountCents = 1_000L,
+                occurredAtEpochMillis = 100L,
+                localDateEpochDay = 20_000L,
+                accountId = accId,
+            ),
+        )
+        database.transactionDao().insert(
+            TransactionEntity(
+                type = TransactionType.TRANSFER,
+                amountCents = 2_000L,
+                occurredAtEpochMillis = 200L,
+                localDateEpochDay = 20_000L,
+                accountId = otherAccId,
+                targetAccountId = accId,
+                deletedAtEpochMillis = 300L,
+            ),
+        )
+        assertEquals(2, accountDao.countTransactionsReferencingAccount(accId))
+
+        val planId = database.savingsPlanDao().insert(
+            SavingsPlanEntity(name = "存钱", targetCents = 100_000L),
+        )
+        database.savingsPlanDao().replacePlanAccounts(planId, listOf(accId))
+        assertEquals(1, accountDao.countSavingsPlansReferencingAccount(accId))
+
+        val loanId = database.loanDao().insertLoan(
+            LoanEntity(
+                direction = LoanDirection.LEND,
+                counterparty = "小王",
+                principalCents = 10_000L,
+                occurredDateEpochDay = 20_000L,
+                accountId = accId,
+            ),
+        )
+        database.loanDao().insertRepayment(
+            LoanRepaymentEntity(
+                loanId = loanId,
+                amountCents = 5_000L,
+                repaidDateEpochDay = 20_001L,
+                accountId = accId,
+            ),
+        )
+        assertEquals(1, accountDao.countLoansReferencingAccount(accId))
+        assertEquals(1, accountDao.countLoanRepaymentsReferencingAccount(accId))
+
+        // Archived unreferenced account is purged cleanly.
+        val unusedId = accountDao.insert(
+            AccountEntity(name = "误建账户", type = AccountType.CASH, archived = true),
+        )
+        assertEquals(1, accountDao.purgeArchivedById(unusedId))
+        assertNull(accountDao.getById(unusedId))
+    }
+
+    @Test
+    fun tagDaoPurgesOnlyArchivedTagAndAtomicallyDetachesTransactionLinks() = runTest {
+        val tagDao = database.tagDao()
+        val txDao = database.transactionDao()
+        val tagId = tagDao.insert(TagEntity(name = "出差"))
+        val txId = txDao.insert(
+            TransactionEntity(
+                type = TransactionType.EXPENSE,
+                amountCents = 5_000L,
+                occurredAtEpochMillis = 100L,
+                localDateEpochDay = 20_000L,
+            ),
+        )
+        tagDao.insertTransactionTags(listOf(TransactionTagCrossRef(transactionId = txId, tagId = tagId)))
+        assertEquals(1, tagDao.countTransactionsForTag(tagId))
+
+        // Active tag must NOT be purged and its associations must stay intact.
+        assertEquals(0, tagDao.purgeArchivedTagAtomically(tagId))
+        assertNotNull(tagDao.getById(tagId))
+        assertEquals(1, tagDao.countTransactionsForTag(tagId))
+
+        // Once archived, atomic purge removes tag & cross-refs while keeping transaction intact.
+        tagDao.setArchived(tagId, archived = true)
+        assertEquals(1, tagDao.purgeArchivedTagAtomically(tagId))
+        assertNull(tagDao.getById(tagId))
+        assertEquals(0, tagDao.countTransactionsForTag(tagId))
+        assertNotNull(txDao.getById(txId))
     }
 }

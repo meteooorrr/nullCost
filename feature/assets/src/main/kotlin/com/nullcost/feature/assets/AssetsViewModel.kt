@@ -401,12 +401,94 @@ class AssetsViewModel(
             runCatching { repository.restoreAccount(account.id) }.fold(
                 onSuccess = {
                     interactionState.update {
-                        it.withStatusMessage("已恢复账户「${account.name}」")
+                        it.copy(
+                            pendingPermanentDeleteAccount = it.pendingPermanentDeleteAccount
+                                ?.takeUnless { pending -> pending.id == account.id },
+                        ).withStatusMessage("已恢复账户「${account.name}」")
                     }
                 },
                 onFailure = { error ->
                     interactionState.update {
                         it.withStatusMessage(error.message ?: "恢复账户失败")
+                    }
+                },
+            )
+        }
+    }
+
+    fun requestPermanentDelete(account: Account?) {
+        if (account == null) {
+            interactionState.update { it.copy(pendingPermanentDeleteAccount = null) }
+            return
+        }
+        if (!account.archived) {
+            interactionState.update {
+                it.withStatusMessage("仅支持永久删除已归档的账户，请先归档该账户")
+            }
+            return
+        }
+        var acquired = false
+        interactionState.update { state ->
+            if (state.isDeleteInProgress) {
+                acquired = false
+                state
+            } else {
+                acquired = true
+                state.copy(isDeleteInProgress = true)
+            }
+        }
+        if (!acquired) return
+        viewModelScope.launch {
+            runCatching { repository.getAccountReferenceSummary(account.id) }.fold(
+                onSuccess = { refs ->
+                    interactionState.update { state ->
+                        if (refs.hasAnyReference) {
+                            state.copy(
+                                isDeleteInProgress = false,
+                                pendingPermanentDeleteAccount = null,
+                            ).withStatusMessage(refs.formatBlockingReason())
+                        } else {
+                            state.copy(
+                                isDeleteInProgress = false,
+                                pendingPermanentDeleteAccount = account,
+                            )
+                        }
+                    }
+                },
+                onFailure = { error ->
+                    interactionState.update { state ->
+                        state.copy(isDeleteInProgress = false)
+                            .withStatusMessage(error.message ?: "检查账户关联失败")
+                    }
+                },
+            )
+        }
+    }
+
+    fun confirmPermanentDelete() {
+        var target: Account? = null
+        interactionState.update { state ->
+            val pending = state.pendingPermanentDeleteAccount
+            if (pending == null || state.isDeleteInProgress) {
+                state
+            } else {
+                target = pending
+                state.copy(pendingPermanentDeleteAccount = null, isDeleteInProgress = true)
+            }
+        }
+        val confirmed = target ?: return
+        viewModelScope.launch {
+            runCatching { repository.deleteArchivedAccountPermanently(confirmed.id) }.fold(
+                onSuccess = {
+                    interactionState.update {
+                        it.copy(isDeleteInProgress = false)
+                            .withStatusMessage("已永久删除账户「${confirmed.name}」")
+                    }
+                },
+                onFailure = { error ->
+                    interactionState.update {
+                        it.copy(isDeleteInProgress = false)
+                            .withStatusMessage(error.message ?: "永久删除账户失败")
                     }
                 },
             )

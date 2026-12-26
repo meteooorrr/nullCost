@@ -9,6 +9,7 @@ import com.nullcost.core.database.entity.AccountEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
+@Suppress("TooManyFunctions")
 interface AccountDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: AccountEntity): Long
@@ -69,4 +70,28 @@ interface AccountDao {
         """,
     )
     suspend fun setArchived(id: Long, archived: Boolean, updatedAtEpochMillis: Long): Int
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM transactions
+        WHERE accountId = :accountId OR targetAccountId = :accountId
+        """,
+    )
+    suspend fun countTransactionsReferencingAccount(accountId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM plan_accounts WHERE accountId = :accountId")
+    suspend fun countSavingsPlansReferencingAccount(accountId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM loans WHERE accountId = :accountId")
+    suspend fun countLoansReferencingAccount(accountId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM loan_repayments WHERE accountId = :accountId")
+    suspend fun countLoanRepaymentsReferencingAccount(accountId: Long): Int
+
+    /**
+     * Permanently deletes a single account that is ALREADY archived and verified to have zero references.
+     * MUST only be invoked after explicit user confirmation inside a transaction checking references.
+     */
+    @Query("DELETE FROM accounts WHERE id = :id AND archived = 1")
+    suspend fun purgeArchivedById(id: Long): Int
 }

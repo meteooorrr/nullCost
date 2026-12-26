@@ -24,7 +24,9 @@ enum class MoveDirection {
 
 /**
  * Offline repository managing first-level quick categories and optional cross-category tags.
- * Categories and tags are strictly soft-archived (`archived = true`) and never physically deleted.
+ * Categories are strictly soft-archived; tags are archived first and may be permanently deleted
+ * after explicit user confirmation (atomically detaching historical transaction-tag links without
+ * modifying transactions themselves).
  */
 class CategoryTagRepository(
     private val categoryDao: CategoryDao,
@@ -228,6 +230,32 @@ class CategoryTagRepository(
             tagDao.setArchived(id = id, archived = archived)
         }
         return Result.success(Unit)
+    }
+
+    /**
+     * Counts all transaction-tag associations referencing [tagId] (including soft-deleted
+     * recycle-bin transactions).
+     */
+    suspend fun countTransactionsForTag(tagId: Long): Int =
+        tagDao.countTransactionsForTag(tagId)
+
+    /**
+     * Permanently deletes an ALREADY archived tag and atomically detaches any historical
+     * transaction-tag links without deleting or modifying transactions themselves.
+     * MUST only be invoked after explicit user confirmation.
+     */
+    suspend fun deleteArchivedTagPermanently(id: Long): Result<Unit> {
+        val existing = tagDao.getById(id)
+            ?: return Result.failure(IllegalArgumentException("未找到指定标签"))
+        if (!existing.archived) {
+            return Result.failure(IllegalArgumentException("仅支持永久删除已停用的标签，请先停用该标签"))
+        }
+        val deletedRows = tagDao.purgeArchivedTagAtomically(id)
+        return if (deletedRows == 1) {
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalArgumentException("永久删除标签失败，请重试"))
+        }
     }
 }
 

@@ -169,6 +169,7 @@ private fun SettingsSectionContent(
             onMoveTag = viewModel::moveTag,
             onArchiveTag = { viewModel.requestArchiveTag(it) },
             onRestoreTag = viewModel::restoreTag,
+            onDeleteTag = viewModel::requestPermanentDeleteTag,
             modifier = modifier,
         )
 
@@ -281,6 +282,23 @@ private fun SettingsManagementDialogs(
             confirmLabel = "确认停用",
             onConfirm = viewModel::confirmArchiveTag,
             onDismiss = { viewModel.requestArchiveTag(null) },
+        )
+    }
+
+    uiState.pendingPermanentDeleteTag?.let { pending ->
+        val deleteMessage = if (pending.linkedTransactionCount > 0) {
+            "该标签当前关联了 ${pending.linkedTransactionCount} 笔历史账单（含回收站）。" +
+                "永久删除后将自动解除这些账单上的该标签（不会删除账单本身），且操作无法恢复。"
+        } else {
+            "该标签未关联任何账单。永久删除后将彻底移除且无法恢复，请确认是否继续。"
+        }
+        ConfirmActionDialog(
+            title = "永久删除标签「${pending.tag.name}」？",
+            message = deleteMessage,
+            confirmLabel = "永久删除",
+            isDestructive = true,
+            onConfirm = viewModel::confirmPermanentDeleteTag,
+            onDismiss = { viewModel.requestPermanentDeleteTag(null) },
         )
     }
 }

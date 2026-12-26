@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -63,6 +64,8 @@ fun tagArchivedItemTag(id: Long): String = "tag_archived_item_$id"
 
 fun tagRestoreTag(id: Long): String = "tag_restore_$id"
 
+fun tagDeleteTag(id: Long): String = "tag_delete_$id"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TagManagementScreen(
@@ -75,6 +78,7 @@ fun TagManagementScreen(
     onArchiveTag: (Tag) -> Unit,
     onRestoreTag: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onDeleteTag: (Tag) -> Unit = {},
 ) {
     var showArchived by rememberSaveable { mutableStateOf(true) }
 
@@ -134,6 +138,7 @@ fun TagManagementScreen(
                 onMoveTag = onMoveTag,
                 onArchiveTag = onArchiveTag,
                 onRestoreTag = onRestoreTag,
+                onDeleteTag = onDeleteTag,
                 modifier = Modifier.padding(innerPadding),
             )
         }
@@ -151,6 +156,7 @@ private fun TagListBody(
     onMoveTag: (Long, MoveDirection) -> Unit,
     onArchiveTag: (Tag) -> Unit,
     onRestoreTag: (Long) -> Unit,
+    onDeleteTag: (Tag) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = NullCostTheme.spacing
@@ -213,6 +219,7 @@ private fun TagListBody(
                     ArchivedTagRow(
                         tag = tag,
                         onRestore = { onRestoreTag(tag.id) },
+                        onDelete = { onDeleteTag(tag) },
                     )
                 }
             }
@@ -281,6 +288,7 @@ private fun ActiveTagRow(
 private fun ArchivedTagRow(
     tag: Tag,
     onRestore: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val spacing = NullCostTheme.spacing
     Surface(
@@ -295,7 +303,7 @@ private fun ArchivedTagRow(
                 .fillMaxWidth()
                 .padding(horizontal = spacing.md, vertical = spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             Box(
                 modifier = Modifier
@@ -314,9 +322,20 @@ private fun ArchivedTagRow(
             )
             TextButton(
                 onClick = onRestore,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 modifier = Modifier.testTag(tagRestoreTag(tag.id)),
             ) {
-                Text(text = "恢复启用")
+                Text(text = "恢复启用", maxLines = 1, softWrap = false)
+            }
+            TextButton(
+                onClick = onDelete,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.testTag(tagDeleteTag(tag.id)),
+            ) {
+                Text(text = "删除", maxLines = 1, softWrap = false)
             }
         }
     }

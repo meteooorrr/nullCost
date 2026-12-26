@@ -44,6 +44,15 @@ data class TagEditorState(
 }
 
 /**
+ * Confirmation payload for permanently deleting an already-archived tag, including
+ * the count of historical transactions (including recycle bin) that will be detached.
+ */
+data class PendingPermanentDeleteTag(
+    val tag: Tag,
+    val linkedTransactionCount: Int,
+)
+
+/**
  * Immutable UI state for Settings Hub, Category Management, and Tag Management screens.
  */
 data class CategoryTagUiState(
@@ -56,6 +65,7 @@ data class CategoryTagUiState(
     val tagEditor: TagEditorState? = null,
     val pendingArchiveCategory: Category? = null,
     val pendingArchiveTag: Tag? = null,
+    val pendingPermanentDeleteTag: PendingPermanentDeleteTag? = null,
     val feedbackMessage: String? = null,
 ) {
     val currentCategories: List<Category>
@@ -90,6 +100,8 @@ private data class LocalInteractionState(
     val tagEditor: TagEditorState? = null,
     val pendingArchiveCategory: Category? = null,
     val pendingArchiveTag: Tag? = null,
+    val pendingPermanentDeleteTag: PendingPermanentDeleteTag? = null,
+    val isDeletingTag: Boolean = false,
     val feedbackMessage: String? = null,
 )
 
@@ -117,6 +129,9 @@ class CategoryTagManagementViewModel(
             tagEditor = local.tagEditor,
             pendingArchiveCategory = local.pendingArchiveCategory,
             pendingArchiveTag = local.pendingArchiveTag,
+            pendingPermanentDeleteTag = local.pendingPermanentDeleteTag?.takeIf { pending ->
+                tags.any { it.id == pending.tag.id && it.archived }
+            },
             feedbackMessage = local.feedbackMessage,
         )
     }.stateIn(
@@ -336,8 +351,97 @@ class CategoryTagManagementViewModel(
     fun restoreTag(tagId: Long) {
         viewModelScope.launch {
             repository.setTagArchived(id = tagId, archived = false).onSuccess {
-                interactionState.update { it.copy(feedbackMessage = "已恢复启用标签") }
+                interactionState.update { state ->
+                    state.copy(
+                        pendingPermanentDeleteTag = state.pendingPermanentDeleteTag
+                            ?.takeUnless { it.tag.id == tagId },
+                        feedbackMessage = "已恢复启用标签",
+                    )
+                }
             }
+        }
+    }
+
+    fun requestPermanentDeleteTag(tag: Tag?) {
+        if (tag == null) {
+            interactionState.update { it.copy(pendingPermanentDeleteTag = null) }
+            return
+        }
+        if (!tag.archived) {
+            interactionState.update {
+                it.copy(feedbackMessage = "仅支持永久删除已停用的标签，请先停用该标签")
+            }
+            return
+        }
+        var acquired = false
+        interactionState.update { state ->
+            if (state.isDeletingTag) {
+                acquired = false
+                state
+            } else {
+                acquired = true
+                state.copy(isDeletingTag = true)
+            }
+        }
+        if (!acquired) return
+        viewModelScope.launch {
+            runCatching { repository.countTransactionsForTag(tag.id) }.fold(
+                onSuccess = { linkedCount ->
+                    interactionState.update { state ->
+                        state.copy(
+                            isDeletingTag = false,
+                            pendingPermanentDeleteTag = PendingPermanentDeleteTag(
+                                tag = tag,
+                                linkedTransactionCount = linkedCount,
+                            ),
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    interactionState.update { state ->
+                        state.copy(
+                            isDeletingTag = false,
+                            feedbackMessage = error.message ?: "检查标签关联失败",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun confirmPermanentDeleteTag() {
+        var target: PendingPermanentDeleteTag? = null
+        interactionState.update { state ->
+            val pending = state.pendingPermanentDeleteTag
+            if (pending == null || state.isDeletingTag) {
+                state
+            } else {
+                target = pending
+                state.copy(pendingPermanentDeleteTag = null, isDeletingTag = true)
+            }
+        }
+        val confirmed = target ?: return
+        viewModelScope.launch {
+            repository.deleteArchivedTagPermanently(confirmed.tag.id).fold(
+                onSuccess = {
+                    val feedback = if (confirmed.linkedTransactionCount > 0) {
+                        "已永久删除标签「${confirmed.tag.name}」，并解除 ${confirmed.linkedTransactionCount} 笔账单关联"
+                    } else {
+                        "已永久删除标签「${confirmed.tag.name}」"
+                    }
+                    interactionState.update {
+                        it.copy(isDeletingTag = false, feedbackMessage = feedback)
+                    }
+                },
+                onFailure = { error ->
+                    interactionState.update {
+                        it.copy(
+                            isDeletingTag = false,
+                            feedbackMessage = error.message ?: "永久删除标签失败",
+                        )
+                    }
+                },
+            )
         }
     }
 

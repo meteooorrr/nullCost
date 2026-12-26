@@ -54,6 +54,7 @@ fun AssetsScreen(
     onRestoreAccount: (Account) -> Unit,
     onToggleArchivedSection: () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestPermanentDeleteAccount: (Account) -> Unit = {},
     selectedTab: AssetsTab = AssetsTab.ACCOUNTS,
     onSelectTab: (AssetsTab) -> Unit = {},
     savingsPlanUiState: SavingsPlanUiState = SavingsPlanUiState(isLoading = false),
@@ -113,6 +114,7 @@ fun AssetsScreen(
                 onEditAccount = onEditAccount,
                 onRequestArchiveAccount = onRequestArchiveAccount,
                 onRestoreAccount = onRestoreAccount,
+                onRequestPermanentDeleteAccount = onRequestPermanentDeleteAccount,
                 onToggleArchivedSection = onToggleArchivedSection,
                 onAddSavingsPlan = onAddSavingsPlan,
                 onEditSavingsPlan = onEditSavingsPlan,
@@ -181,6 +183,7 @@ private fun AssetsContentList(
     onEditAccount: (Account) -> Unit,
     onRequestArchiveAccount: (Account) -> Unit,
     onRestoreAccount: (Account) -> Unit,
+    onRequestPermanentDeleteAccount: (Account) -> Unit,
     onToggleArchivedSection: () -> Unit,
     onAddSavingsPlan: () -> Unit,
     onEditSavingsPlan: (SavingsPlan) -> Unit,
@@ -226,6 +229,7 @@ private fun AssetsContentList(
                     onEditAccount = onEditAccount,
                     onRequestArchiveAccount = onRequestArchiveAccount,
                     onRestoreAccount = onRestoreAccount,
+                    onRequestPermanentDeleteAccount = onRequestPermanentDeleteAccount,
                     onToggleArchivedSection = onToggleArchivedSection,
                     onOpenLoansTab = { onSelectTab(AssetsTab.LOANS) },
                 ),
@@ -393,6 +397,7 @@ private fun LazyListScope.accountTabItems(
         topSpacing = topSpacing,
         onToggle = actions.onToggleArchivedSection,
         onRestoreAccount = actions.onRestoreAccount,
+        onRequestPermanentDeleteAccount = actions.onRequestPermanentDeleteAccount,
     )
 }
 
@@ -667,6 +672,7 @@ private fun LazyListScope.archivedAccountsSection(
     topSpacing: Dp,
     onToggle: () -> Unit,
     onRestoreAccount: (Account) -> Unit,
+    onRequestPermanentDeleteAccount: (Account) -> Unit,
 ) {
     if (archivedAccounts.isEmpty()) return
     item(key = "archived_section_header") {
@@ -685,6 +691,7 @@ private fun LazyListScope.archivedAccountsSection(
             ArchivedAccountCard(
                 account = account,
                 onRestore = { onRestoreAccount(account) },
+                onDelete = { onRequestPermanentDeleteAccount(account) },
             )
         }
     }

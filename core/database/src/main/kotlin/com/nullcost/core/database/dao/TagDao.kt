@@ -76,4 +76,30 @@ interface TagDao {
 
     @Query("SELECT * FROM transaction_tags ORDER BY transactionId ASC, tagId ASC")
     suspend fun getAllTransactionTags(): List<TransactionTagCrossRef>
+
+    @Query("SELECT COUNT(*) FROM transaction_tags WHERE tagId = :tagId")
+    suspend fun countTransactionsForTag(tagId: Long): Int
+
+    @Query("DELETE FROM transaction_tags WHERE tagId = :tagId")
+    suspend fun clearTagAssociations(tagId: Long): Int
+
+    /**
+     * Permanently deletes a single tag that is ALREADY archived.
+     * MUST only be invoked after explicit user confirmation and clearing tag associations.
+     */
+    @Query("DELETE FROM tags WHERE id = :id AND archived = 1")
+    suspend fun purgeArchivedById(id: Long): Int
+
+    /**
+     * Atomically verifies the tag is archived, detaches any transaction-tag links, and
+     * permanently deletes the tag without touching historical transactions.
+     * MUST only be invoked after explicit user confirmation.
+     */
+    @Transaction
+    suspend fun purgeArchivedTagAtomically(id: Long): Int {
+        val existing = getById(id) ?: return 0
+        if (!existing.archived) return 0
+        clearTagAssociations(id)
+        return purgeArchivedById(id)
+    }
 }

@@ -5,6 +5,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.NullCostDatabaseFactory
 import com.nullcost.core.database.entity.LoanEntity
+import com.nullcost.core.database.entity.LoanRepaymentEntity
+import com.nullcost.core.database.entity.SavingsPlanEntity
 import com.nullcost.core.database.entity.TransactionEntity
 import com.nullcost.core.database.mapper.toDomain
 import com.nullcost.core.model.AccountType
@@ -544,5 +546,88 @@ class AssetsRepositoryTest {
         val activeLoans = repository.observeActiveLoans().first()
         assertEquals(listOf(activeLoanId), activeLoans.map { it.id })
         assertFalse(activeLoans.any { it.id == deletedLoanId })
+    }
+
+    @Test
+    fun deleteArchivedAccountPermanentlySucceedsWhenUnreferencedAndRejectsActiveAccount() = runBlocking {
+        val accId = repository.createAccount(
+            AccountCreateDraft(
+                name = "临时测试卡",
+                type = AccountType.BANK_CARD,
+                initialBalance = Money.ofCents(10_000L),
+            ),
+        )
+
+        // Active account cannot be permanently deleted.
+        val activeError = runCatching {
+            repository.deleteArchivedAccountPermanently(accId)
+        }.exceptionOrNull()
+        assertTrue(activeError is IllegalArgumentException)
+        assertNotNull(repository.getAccountById(accId))
+
+        // Archived account with zero references can be permanently deleted.
+        repository.archiveAccount(accId)
+        assertFalse(repository.getAccountReferenceSummary(accId).hasAnyReference)
+        repository.deleteArchivedAccountPermanently(accId)
+        assertNull(repository.getAccountById(accId))
+    }
+
+    @Test
+    fun deleteArchivedAccountPermanentlyBlocksWhenReferencedByTransactionsPlansOrLoans() = runBlocking {
+        val accId = repository.createAccount(
+            AccountCreateDraft(name = "历史账户", type = AccountType.BANK_CARD),
+        )
+        repository.archiveAccount(accId)
+
+        // Soft-deleted (recycle bin) transaction still blocks permanent account deletion.
+        database.transactionDao().insert(
+            TransactionEntity(
+                type = TransactionType.EXPENSE,
+                amountCents = 2_500L,
+                occurredAtEpochMillis = currentTimeMillis,
+                localDateEpochDay = 19_675L,
+                accountId = accId,
+                deletedAtEpochMillis = currentTimeMillis,
+            ),
+        )
+        val planId = database.savingsPlanDao().insert(
+            SavingsPlanEntity(name = "旅行基金", targetCents = 500_000L, archived = true),
+        )
+        database.savingsPlanDao().replacePlanAccounts(planId, listOf(accId))
+        val loanId = database.loanDao().insertLoan(
+            LoanEntity(
+                direction = LoanDirection.BORROW,
+                counterparty = "小李",
+                principalCents = 50_000L,
+                occurredDateEpochDay = 19_675L,
+                accountId = accId,
+                deletedAtEpochMillis = currentTimeMillis,
+            ),
+        )
+        database.loanDao().insertRepayment(
+            LoanRepaymentEntity(
+                loanId = loanId,
+                amountCents = 10_000L,
+                repaidDateEpochDay = 19_676L,
+                accountId = accId,
+            ),
+        )
+
+        val summary = repository.getAccountReferenceSummary(accId)
+        assertEquals(1, summary.transactionCount)
+        assertEquals(1, summary.savingsPlanCount)
+        assertEquals(1, summary.loanCount)
+        assertEquals(1, summary.loanRepaymentCount)
+        assertTrue(summary.hasAnyReference)
+
+        val error = runCatching {
+            repository.deleteArchivedAccountPermanently(accId)
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertEquals(
+            "无法永久删除：该账户已被 1 笔流水（含回收站）、1 个存款计划、2 条借支/还款记录关联，请保留归档以维护历史账单与备份完整性",
+            error!!.message,
+        )
+        assertNotNull(repository.getAccountById(accId))
     }
 }

@@ -116,6 +116,7 @@ private fun AssetsRouteScaffold(
         onEditAccount = viewModel::openEditDialog,
         onRequestArchiveAccount = viewModel::requestArchive,
         onRestoreAccount = viewModel::restoreAccount,
+        onRequestPermanentDeleteAccount = viewModel::requestPermanentDelete,
         onToggleArchivedSection = viewModel::toggleArchivedSection,
         selectedTab = selectedTab,
         onSelectTab = onSelectTab,
@@ -284,6 +285,17 @@ private fun AssetsDialogs(
             confirmLabel = "确认归档",
             onConfirm = viewModel::confirmArchive,
             onDismiss = { viewModel.requestArchive(null) },
+        )
+    }
+
+    uiState.pendingPermanentDeleteAccount?.let { account ->
+        ConfirmActionDialog(
+            title = "永久删除账户「${account.name}」？",
+            message = "该账户未关联任何历史流水、存款计划或借支记录。永久删除后将彻底移除且无法恢复，请确认是否继续。",
+            confirmLabel = "永久删除",
+            isDestructive = true,
+            onConfirm = viewModel::confirmPermanentDelete,
+            onDismiss = { viewModel.requestPermanentDelete(null) },
         )
     }
 }

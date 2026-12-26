@@ -33,6 +33,7 @@ internal data class AccountTabActions(
     val onEditAccount: (Account) -> Unit,
     val onRequestArchiveAccount: (Account) -> Unit,
     val onRestoreAccount: (Account) -> Unit,
+    val onRequestPermanentDeleteAccount: (Account) -> Unit = {},
     val onToggleArchivedSection: () -> Unit,
     val onOpenLoansTab: () -> Unit = {},
 )
@@ -154,6 +155,7 @@ data class AssetsUiState(
     val editor: AccountEditorState? = null,
     val calibration: BalanceCalibrationState? = null,
     val pendingArchiveAccount: Account? = null,
+    val pendingPermanentDeleteAccount: Account? = null,
     val statusMessage: String? = null,
     val statusMessageId: Long = 0L,
 ) {
@@ -166,6 +168,8 @@ internal data class AssetsInteractionState(
     val editor: AccountEditorState? = null,
     val calibration: BalanceCalibrationState? = null,
     val pendingArchiveAccount: Account? = null,
+    val pendingPermanentDeleteAccount: Account? = null,
+    val isDeleteInProgress: Boolean = false,
     val statusMessage: String? = null,
     val statusMessageId: Long = 0L,
 )
@@ -352,6 +356,9 @@ internal fun buildAssetsUiState(
         editor = liveEditor,
         calibration = liveCalibration,
         pendingArchiveAccount = local.pendingArchiveAccount,
+        pendingPermanentDeleteAccount = local.pendingPermanentDeleteAccount?.takeIf { pending ->
+            archivedAccounts.any { it.id == pending.id }
+        },
         statusMessage = local.statusMessage,
         statusMessageId = local.statusMessageId,
     )

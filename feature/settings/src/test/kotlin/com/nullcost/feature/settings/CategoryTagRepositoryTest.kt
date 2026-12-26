@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.nullcost.core.database.NullCostDatabase
 import com.nullcost.core.database.NullCostDatabaseFactory
 import com.nullcost.core.database.entity.TransactionEntity
+import com.nullcost.core.database.entity.TransactionTagCrossRef
 import com.nullcost.core.model.CategoryType
 import com.nullcost.core.model.TransactionType
 import com.nullcost.core.ui.components.CategoryIconCatalog
@@ -240,5 +241,37 @@ class CategoryTagRepositoryTest {
 
         assertTrue(repository.setTagArchived(workId, archived = false).isSuccess)
         assertEquals(listOf(travelId, dinnerId, workId), repository.observeActiveTags().first().map { it.id })
+    }
+
+    @Test
+    fun deleteArchivedTagPermanentlyRequiresArchivedDetachesLinksAndAllowsNameReuse() = runTest {
+        val tagId = repository.addTag("临时报销", CategoryColorPalette.colors[2]).getOrThrow()
+        val txId = database.transactionDao().insert(
+            TransactionEntity(
+                type = TransactionType.EXPENSE,
+                amountCents = 8_800L,
+                occurredAtEpochMillis = fakeNow,
+                localDateEpochDay = LocalDate.of(2026, 12, 24).toEpochDay(),
+                note = "高铁票",
+            ),
+        )
+        database.tagDao().insertTransactionTags(
+            listOf(TransactionTagCrossRef(transactionId = txId, tagId = tagId)),
+        )
+        assertEquals(1, repository.countTransactionsForTag(tagId))
+
+        // Active tag cannot be permanently deleted and keeps its links intact.
+        assertTrue(repository.deleteArchivedTagPermanently(tagId).isFailure)
+        assertEquals(1, repository.countTransactionsForTag(tagId))
+
+        // Archive and permanently delete: tag & cross-refs removed, transaction untouched.
+        assertTrue(repository.setTagArchived(tagId, archived = true).isSuccess)
+        assertTrue(repository.deleteArchivedTagPermanently(tagId).isSuccess)
+        assertEquals(0, repository.countTransactionsForTag(tagId))
+        assertTrue(repository.observeAllTags().first().none { it.id == tagId })
+        assertNotNull(database.transactionDao().getById(txId))
+
+        // Tag name can now be recreated cleanly.
+        assertTrue(repository.addTag("临时报销", CategoryColorPalette.colors[3]).isSuccess)
     }
 }
